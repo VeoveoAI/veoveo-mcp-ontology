@@ -21,7 +21,9 @@ use veoveo_hub_sdk::{
 };
 use veoveo_mcp_sim::api::{
     SimPermission, SimProvider, SimScope,
-    evidence::{ObservationEvidence, ReadObservationEvidence, ReadRunEvidence, RunEvidence},
+    evidence::{
+        EvidenceLimit, ObservationEvidence, ReadObservationEvidence, ReadRunEvidence, RunEvidence,
+    },
 };
 use veoveo_types::{ResourceScheme, ServerSlug};
 
@@ -36,6 +38,16 @@ pub const CLASS: &str = "https://veoveo.ai/vocab/Delivery";
 const SNAPSHOT: &str = "019a5b30-0000-7000-8000-000000001003";
 const RECORDING: &str = "019a5b30-0000-7000-8000-000000001004";
 
+#[derive(Clone, Copy, Default)]
+pub enum ProducerRevision {
+    #[default]
+    Recorded,
+    Standalone,
+    AbsentWithoutLimit,
+    PresentWithLimit,
+    ChangedAfterFirst,
+}
+
 #[derive(Default)]
 pub struct State {
     pub denied_event: bool,
@@ -48,6 +60,7 @@ pub struct State {
     pub reads: Vec<String>,
     pub world_records: BTreeMap<String, RunEvidence>,
     pub change_world_after_first: bool,
+    pub producer_revision: ProducerRevision,
 }
 #[derive(Clone, Default)]
 struct Owner {
@@ -185,7 +198,7 @@ async fn read_run(
 ) -> Result<RunEvidence, ErrorData> {
     hub_identity(&context)?;
     let id = request.run.to_string();
-    let (denied, displaced, record, changed) = {
+    let (denied, displaced, record, changed, producer_revision, repeated) = {
         let mut state = owner.state.lock().unwrap();
         let record = state.world_records.get(&id).cloned();
         if record.is_none() {
@@ -203,6 +216,8 @@ async fn read_run(
             state.displaced_run,
             record,
             state.change_world_after_first && repeated,
+            state.producer_revision,
+            repeated,
         )
     };
     if denied {
@@ -214,6 +229,24 @@ async fn read_run(
     }
     if changed {
         evidence.inputs.script_digest = veoveo_types::Sha384Digest::from_bytes([5; 48]);
+    }
+    match producer_revision {
+        ProducerRevision::Recorded => {}
+        ProducerRevision::Standalone => {
+            evidence.server_source_revision = None;
+            evidence
+                .limits
+                .push(EvidenceLimit::MissingServerSourceRevision);
+        }
+        ProducerRevision::AbsentWithoutLimit => evidence.server_source_revision = None,
+        ProducerRevision::PresentWithLimit => evidence
+            .limits
+            .push(EvidenceLimit::MissingServerSourceRevision),
+        ProducerRevision::ChangedAfterFirst => {
+            if repeated {
+                evidence.server_source_revision = Some("56".repeat(32).try_into().unwrap());
+            }
+        }
     }
     Ok(evidence)
 }
@@ -230,13 +263,13 @@ pub fn run_value() -> Value {
                 "snapshot":SNAPSHOT,"snapshotSha256":"bb".repeat(32)}],
             "events":[event_origin(POINT)]},
         "point":POINT,"lastTick":7,"fork":null,"rerunPredecessor":null,"execution":"background",
-        "simPackageVersion":"0.1.0","axionomyRevision":"ef".repeat(20),"continuationId":null,
+        "simPackageVersion":"0.1.0","serverSourceRevision":"12".repeat(32),"axionomyRevision":"ef".repeat(20),"continuationId":null,
         "inputs":{"scenario":input,"scriptDigest":sha384("ef"),
             "script":{"engineRevision":"fixture","profile":{"name":"fixture","imports":"disabled","phases":{},"mutuallyExclusive":[],"effects":[]},
                 "interfaceDigest":sha384("12"),"sourceDigest":sha384("34")},
             "modules":{},"setup":[],"models":[{"entity":"rover-east","input":input}],
             "visuals":[],"groundSha256":null,"world":{"https://example.invalid/fixture":source()},"economy":input},
-        "limits":["missingServerSourceRevision","missingContinuationFingerprint"]
+        "limits":["missingContinuationFingerprint"]
     })
 }
 pub fn serve(mesh: &mut TestMesh) -> Arc<Mutex<State>> {

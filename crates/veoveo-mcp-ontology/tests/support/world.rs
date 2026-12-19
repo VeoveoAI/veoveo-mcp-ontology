@@ -140,6 +140,11 @@ pub fn records() -> BTreeMap<String, RunEvidence> {
     .into_iter()
     .map(|(run, revision, report)| {
         let mut evidence = super::simulation::run_value();
+        // Different synthetic native reporting builds can produce A and B.
+        // These are independent of the retained world source revisions.
+        if run == B {
+            evidence["serverSourceRevision"] = json!("34".repeat(32));
+        }
         let world = source_receipts(&revision);
         evidence["run"] = json!(run);
         evidence["report"]["artifact"] = json!(report);

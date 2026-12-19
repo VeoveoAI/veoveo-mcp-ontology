@@ -1024,6 +1024,48 @@ async fn native_sim_citations_bind_event_identity_and_current_task_access() {
 }
 
 #[tokio::test]
+async fn native_citation_requires_truthful_producer_revision_limit() {
+    let fixture = SimulationFixture::start(true).await;
+    let mesh = &fixture.mesh;
+    let uri = concept_uri("run-only.md");
+    let recorded = contents(&read(mesh, &uri).await, &uri);
+    assert_eq!(recorded["sources"][0]["resource"], simulation::EVIDENCE);
+
+    fixture.owner.lock().unwrap().producer_revision = simulation::ProducerRevision::Standalone;
+    let standalone = contents(&read(mesh, &uri).await, &uri);
+    assert_eq!(
+        standalone, recorded,
+        "producer details remain native to Sim"
+    );
+
+    for variant in [
+        simulation::ProducerRevision::AbsentWithoutLimit,
+        simulation::ProducerRevision::PresentWithLimit,
+    ] {
+        fixture.owner.lock().unwrap().producer_revision = variant;
+        let bundle = simulation_bundle(&fixture).await;
+        assert!(!has(&bundle, "run-only.md"));
+        assert!(has(&bundle, "measurement-only.md"));
+        assert!(has(&bundle, "artifact.md"));
+        assert!(read(mesh, &uri).await["error"].is_object());
+        assert!(
+            read(
+                mesh,
+                &uri.replacen(
+                    "ontology://concepts/",
+                    "ontology://descriptions/concepts/",
+                    1
+                )
+            )
+            .await["error"]
+                .is_object()
+        );
+    }
+    fixture.owner.lock().unwrap().producer_revision = simulation::ProducerRevision::Recorded;
+    assert_eq!(contents(&read(mesh, &uri).await, &uri), recorded);
+}
+
+#[tokio::test]
 async fn missing_sim_delegation_leaves_independent_artifact_and_lore_sources() {
     let fixture = SimulationFixture::start(false).await;
     let bundle = simulation_bundle(&fixture).await;
@@ -1240,6 +1282,14 @@ async fn retained_world_reopens_six_scopes_and_resolves_only_explicit_revision()
             owner.change_world_after_first=true;
         }
         assert!(read(mesh,&uri).await["error"].is_object(),"changed native proof must fence the world");
+        {
+            let mut owner=fixture.owner.lock().unwrap();
+            owner.change_world_after_first=false;
+            owner.reads.clear();
+            owner.producer_revision=simulation::ProducerRevision::ChangedAfterFirst;
+        }
+        assert!(read(mesh,&uri).await["error"].is_object(),"changed producer revision must fence the world");
+        fixture.owner.lock().unwrap().producer_revision=simulation::ProducerRevision::Recorded;
         {
             let mut owner=fixture.owner.lock().unwrap();
             owner.change_world_after_first=false;

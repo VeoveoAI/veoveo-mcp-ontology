@@ -6,8 +6,8 @@ use std::{collections::BTreeSet, time::Duration};
 use veoveo_hub_sdk::client::{CallError, HubClient};
 use veoveo_mcp_artifact::contract::ArtifactResource;
 use veoveo_mcp_sim::api::evidence::{
-    EvidenceResource, HistoryMember, ObservationEvidence, PointCodec, ReadObservationEvidence,
-    ReadRunEvidence, RunEvidence,
+    EvidenceLimit, EvidenceResource, HistoryMember, ObservationEvidence, PointCodec,
+    ReadObservationEvidence, ReadRunEvidence, RunEvidence,
 };
 use veoveo_types::{
     ResourceAddress as _, ResourceFieldCodec as _, ResourceUri, Sha384Digest, TaskId,
@@ -105,6 +105,10 @@ fn run_proof(run: TaskId, evidence: &RunEvidence) -> Option<VerifiedSimulation> 
         || evidence.recording.artifact == member.snapshot.artifact
         || history.definition_source.bytes == 0
         || history.definition_source.digest != history.meaning.definition
+        || evidence
+            .limits
+            .contains(&EvidenceLimit::MissingServerSourceRevision)
+            != evidence.server_source_revision.is_none()
         || PointCodec::parse(&evidence.point).is_err()
     {
         return None;

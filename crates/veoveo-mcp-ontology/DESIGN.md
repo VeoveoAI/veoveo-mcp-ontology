@@ -347,7 +347,11 @@ about a record distinct from derivation from it.
 Admit these two forms through Sim's contract feature. The typed native
 reader reopens the selected evidence under the current caller. Check
 the canonical URI, Task, origin and selected point or run, the bound
-report and the qualified class returned by the owner. A read of a
+report and the qualified class returned by the owner. For an execution,
+require the missing-revision flag exactly when the producer revision is
+absent. A standalone build can lack that identity. Keep producer details
+in the verified native evidence so each run can be checked independently.
+Never supply a later deployment revision to complete a citation. A read of a
 different event or a response with an inconsistent subject cannot support
 the claim. Keep the SDK routes explicit. Unsupported, ambiguous or
 differently selected providers cannot be reached by rewriting a reference
