@@ -62,6 +62,7 @@ static ROUTES: LazyLock<Routes<OntologyMcp>> = LazyLock::new(|| {
         .calls_hub()
         .uses(veoveo_mcp_embedding::contract::EmbeddingPermission::EmbeddingsCreate.name())
         .uses(veoveo_mcp_artifact::contract::ArtifactPermission::ArtifactsRead.name())
+        .uses(veoveo_mcp_sim::api::SimPermission::RunsRead.name())
         .knowledge(policy(), reading::Knowledge)
         .collection::<ListDomains, _, _>(
             "List caller-readable current ontology publishers.",
@@ -98,7 +99,10 @@ static ROUTES: LazyLock<Routes<OntologyMcp>> = LazyLock::new(|| {
             ontology_shape(
                 identity::skos(),
                 vec![
-                    ShapeProperty::new(ShapePath::direct(identity::references()), identity::skos()),
+                    ShapeProperty::new(
+                        ShapePath::direct(identity::references()),
+                        identity::entity(),
+                    ),
                     ShapeProperty::new(
                         ShapePath::direct(identity::derives_from()),
                         identity::entity(),
@@ -112,6 +116,26 @@ static ROUTES: LazyLock<Routes<OntologyMcp>> = LazyLock::new(|| {
             .expect("Ontology concept shape"),
             ResourceBuilder::new("Concept description")
                 .reader(reading::description)
+                .policy(policy())
+                .cache(ReadCache::NoStore),
+        )
+        .template::<ReadWorld, _, _>(
+            ResourceBuilder::new("Retained world interpretation")
+                .reader(reading::retained_world)
+                .policy(policy())
+                .cache(ReadCache::NoStore),
+        )
+        .ontology_shaped::<ReadWorld, ReadWorldDescription, _, _>(
+            ontology_shape(
+                identity::entity(),
+                vec![ShapeProperty::new(
+                    ShapePath::direct(identity::derives_from()),
+                    identity::entity(),
+                )],
+            )
+            .expect("Retained world shape"),
+            ResourceBuilder::new("Retained world description")
+                .reader(reading::world_description)
                 .policy(policy())
                 .cache(ReadCache::NoStore),
         )
@@ -156,7 +180,7 @@ static ROUTES: LazyLock<Routes<OntologyMcp>> = LazyLock::new(|| {
         .app(
             AppBuilder::new(app(), "review")
                 .title("Ontology")
-                .description("Review domains, exact definitions and their sources.")
+                .description("Review domains, exact definitions and retained worlds.")
                 .policy(policy())
                 .reader(|domain: OntologyMcp, _| async move { Ok(domain.app) }),
         )

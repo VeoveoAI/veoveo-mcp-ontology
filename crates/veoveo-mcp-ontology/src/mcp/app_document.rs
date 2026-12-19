@@ -12,6 +12,88 @@ pub(super) fn document() -> std::io::Result<AppHtml> {
 mod tests {
     use super::*;
 
+    // Inspect start-tag attributes. The inline script and style bodies are
+    // raw text, so a property comparison or inert string there is not markup.
+    fn has_resource_markup(html: &str) -> bool {
+        let html = html.to_ascii_lowercase();
+        let mut rest = html.as_str();
+        while let Some((_, tag)) = rest.split_once('<') {
+            if let Some(comment) = tag.strip_prefix("!--") {
+                rest = comment.split_once("-->").map_or("", |(_, after)| after);
+                continue;
+            }
+            let boundary = |c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>');
+            let name_end = tag.find(boundary).unwrap_or(tag.len());
+            let name = &tag[..name_end];
+            if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+                rest = tag;
+                continue;
+            }
+            if name == "iframe" {
+                return true;
+            }
+            let mut attributes = &tag[name_end..];
+            loop {
+                attributes =
+                    attributes.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '/');
+                if let Some(after) = attributes.strip_prefix('>') {
+                    rest = after;
+                    break;
+                }
+                if attributes.is_empty() {
+                    return false;
+                }
+                let end = attributes
+                    .find(|c: char| boundary(c) || c == '=')
+                    .unwrap_or(attributes.len());
+                if end == 0 {
+                    attributes = &attributes[1..];
+                    continue;
+                }
+                if matches!(&attributes[..end], "src" | "href") {
+                    return true;
+                }
+                attributes = attributes[end..].trim_start();
+                if let Some(value) = attributes.strip_prefix('=') {
+                    let value = value.trim_start();
+                    attributes = if let Some(quote) =
+                        value.chars().next().filter(|c| matches!(*c, '\'' | '"'))
+                    {
+                        value[1..].split_once(quote).map_or("", |(_, after)| after)
+                    } else {
+                        value.trim_start_matches(|c: char| !c.is_ascii_whitespace() && c != '>')
+                    };
+                }
+            }
+            if matches!(name, "script" | "style") {
+                let close = format!("</{name}");
+                rest = rest
+                    .split_once(close.as_str())
+                    .map_or("", |(_, after)| after);
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn markup_attributes_are_distinct_from_inert_script_and_quoted_text() {
+        for markup in [
+            r#"<img SRC = 'https://example.invalid/image'>"#,
+            r#"<link Href="https://example.invalid/style">"#,
+            r#"<script src = https://example.invalid/app></script>"#,
+            "<IFRAME></IFRAME>",
+        ] {
+            assert!(has_resource_markup(markup), "{markup}");
+        }
+        assert!(!has_resource_markup(
+            r#"<div data-note="href='inert'"></div>
+            <script>const same = url.href===value; const tag = '<img src="inert">';</script>"#
+        ));
+        assert!(has_resource_markup(
+            r#"<script>const same = url.href===value;</script><img src='external'>"#
+        ));
+    }
+
     #[test]
     fn the_document_uses_the_shared_bridge_and_loads_nothing_else() {
         assert_eq!(DOCUMENT.matches(SCRIPT_MARK).count(), 1);
@@ -19,7 +101,20 @@ mod tests {
         let html = document().unwrap();
         assert_eq!(html.as_str().matches("const veoveoApp =").count(), 1);
         assert!(!html.as_str().contains(SCRIPT_MARK));
-        for remote in ["src=", "href=", "<iframe", "import ", "fetch("] {
+        assert!(html.as_str().contains("View native evidence"));
+        assert!(html.as_str().contains("nativeEvidenceAddress(citation)"));
+        for fragment in [
+            "Inspect a retained world",
+            "Parent classes",
+            "Directly typed entities",
+            "Instances of these entities",
+            "Involved facts",
+            "Raw verified world record",
+        ] {
+            assert!(html.as_str().contains(fragment), "{fragment}");
+        }
+        assert!(!has_resource_markup(html.as_str()));
+        for remote in ["import ", "fetch("] {
             assert!(!html.as_str().contains(remote), "{remote}");
         }
     }

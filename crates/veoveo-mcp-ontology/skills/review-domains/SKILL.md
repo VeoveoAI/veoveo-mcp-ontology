@@ -23,10 +23,41 @@ Follow the actual returned concept URI and use its paired description or
 contributing repository, revision, path, byte count and digest. These receipts
 come from Lore. A readable Artifact source establishes the identity, media
 type, size and availability of that product under current grants. Verify a
-measurement with its owning runtime and independent evidence contract. A
-citation, author's claim or declared OKF review alone cannot establish a
-measurement. A withheld dependency means the claim is unavailable. Reread
+measurement with its owning runtime and independent evidence contract.
+For Sim, follow the actual admitted native observation record at
+`sim://runs/{origin}/events/{point}`. Cite this exact URI for the observed
+event and its qualified class. Cite `sim://runs/{run}/evidence` for a claim
+about a particular history or its inputs. To claim that an inherited event
+appears in a child history, cite both. Include a report Artifact as a source
+if its content also supports the interpretation. Use the exact returned
+native URI and task, point and report identities. The App and checked
+proposal expose the observation identity and a link to the native evidence
+through the Catalog. Sim supplies current native evidence and determines
+which measurement occurred. The publisher supplies the inference and its
+limitations. A withheld dependency means the claim is unavailable. Reread
 required material before relying on an earlier answer.
+
+## Inspect a retained world
+
+Use the exact authorized Sim run evidence address to open
+`ontology://worlds/{run}`. The native provider checks the retained Task and
+its evidence, and the Ontology provider reopens all required pinned world
+sources and composes them with Core. Read its root, scopes, imports,
+requirements and qualified class, entity, instance and role assignments.
+Capability requirements here are recorded declarations. The record includes
+the native event meaning and interpretation digest. Its paired description
+links the interpretation to the Sim evidence. Follow the authorized native
+owner for measurements, physical effects and receipts.
+
+For class lookup, use `ontology__resolve_concept` with the returned world
+domain and report revision. Select the exact class term or local name, and
+optionally its declaring scope. Report repeated names as ambiguous. Use the
+world record directly if a Core identifier is outside the SDK vocabulary
+IRI profile. The review App's **Inspect a retained world** form accepts the
+exact Sim evidence URI and displays the class hierarchy, entities, instances
+and role assignments. Current publisher listing and search remain
+independent of these retained interpretations. Promote a local definition
+only through a separate authorized Lore publication.
 
 ## Contribute
 

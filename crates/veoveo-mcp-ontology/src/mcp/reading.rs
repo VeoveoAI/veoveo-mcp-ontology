@@ -5,6 +5,7 @@ use crate::{
     contract::*,
     identity,
     lore::{DomainMetadata, ReadError, Reader},
+    world,
 };
 use rmcp::{ErrorData as McpError, RoleServer, service::RequestContext};
 use std::time::Duration;
@@ -34,6 +35,10 @@ pub(super) fn error(reason: ReadError) -> McpError {
         ReadError::Unavailable => {
             McpError::invalid_params("The selected concept or source is unavailable.", None)
         }
+        ReadError::UnsupportedIdentity => McpError::invalid_params(
+            "A selected class or scope is outside the SDK vocabulary IRI profile. Read the retained world for its exact identity.",
+            None,
+        ),
         ReadError::Proposal => {
             McpError::invalid_params("The proposed document or selection is invalid.", None)
         }
@@ -208,6 +213,27 @@ pub(super) async fn description(
         .description(&read.path)
         .map_err(error)
 }
+pub(super) async fn retained_world(
+    domain: OntologyMcp,
+    read: ReadWorld,
+    context: Context,
+) -> Result<RetainedWorld, McpError> {
+    world::read(&domain.reader(&context)?, read.run)
+        .await
+        .map_err(error)
+}
+
+pub(super) async fn world_description(
+    domain: OntologyMcp,
+    read: ReadWorldDescription,
+    context: Context,
+) -> Result<OntologyDescription, McpError> {
+    let record = world::read(&domain.reader(&context)?, read.run)
+        .await
+        .map_err(error)?;
+    Ok(world::description(&record))
+}
+
 pub(super) async fn source(
     domain: OntologyMcp,
     read: ReadSource,
@@ -371,6 +397,19 @@ async fn resolve_read(
     reader: &Reader,
     query: &ConceptQuery,
 ) -> Result<ConceptResolution, ReadError> {
+    if let Some(run) = query
+        .domain
+        .as_ref()
+        .and_then(|domain| world::domain_run(reader.origin(), domain))
+    {
+        let Some(revision) = &query.revision else {
+            return Ok(ConceptResolution::Missing);
+        };
+        let Some(record) = world::read_selected(reader, run, Some(revision)).await? else {
+            return Ok(ConceptResolution::Missing);
+        };
+        return Ok(resolution(world::concepts(&record, query)?));
+    }
     let Some(selection) = constraints(reader, query) else {
         return Ok(ConceptResolution::Missing);
     };

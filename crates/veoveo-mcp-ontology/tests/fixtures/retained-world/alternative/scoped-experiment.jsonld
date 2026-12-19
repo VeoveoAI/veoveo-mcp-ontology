@@ -1,0 +1,20 @@
+[
+  {
+    "@id": "https://example.invalid/veoveo-scopes/experiment",
+    "@type": ["http://www.w3.org/2002/07/owl#Ontology"],
+    "http://www.w3.org/2002/07/owl#imports": [
+      {"@id": "https://example.invalid/veoveo-scopes/platform"},
+      {"@id": "https://example.invalid/veoveo-scopes/project"},
+      {"@id": "https://veoveo.ai/vocab/PhysicalWorld"},
+      {"@id": "https://veoveo.ai/vocab/WarehouseWorld"}
+    ]
+  },
+  {
+    "@id": "https://example.invalid/veoveo-scopes/experiment/TrialCargo",
+    "@type": ["http://www.w3.org/2002/07/owl#Class"],
+    "http://www.w3.org/2000/01/rdf-schema#subClassOf": [
+      {"@id": "https://example.invalid/veoveo-scopes/platform/Payload"}
+    ],
+    "http://www.w3.org/2004/02/skos/core#notation": [{"@value": "TrialCargo"}]
+  }
+]

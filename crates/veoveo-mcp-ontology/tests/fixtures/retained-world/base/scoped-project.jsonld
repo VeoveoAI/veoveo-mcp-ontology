@@ -1,0 +1,25 @@
+[
+  {
+    "@id": "https://example.invalid/veoveo-scopes/project",
+    "@type": ["http://www.w3.org/2002/07/owl#Ontology"],
+    "http://www.w3.org/2002/07/owl#imports": [
+      {"@id": "https://example.invalid/veoveo-scopes/platform"}
+    ]
+  },
+  {
+    "@id": "https://example.invalid/veoveo-scopes/project/ProjectCargo",
+    "@type": ["http://www.w3.org/2002/07/owl#Class"],
+    "http://www.w3.org/2000/01/rdf-schema#subClassOf": [
+      {"@id": "https://example.invalid/veoveo-scopes/platform/Payload"}
+    ],
+    "http://www.w3.org/2004/02/skos/core#notation": [{"@value": "Cargo"}]
+  },
+  {
+    "@id": "https://example.invalid/veoveo-scopes/project/manifest",
+    "@type": [
+      "http://www.w3.org/2002/07/owl#NamedIndividual",
+      "https://example.invalid/veoveo-scopes/project/ProjectCargo"
+    ],
+    "http://www.w3.org/2004/02/skos/core#notation": [{"@value": "Manifest"}]
+  }
+]

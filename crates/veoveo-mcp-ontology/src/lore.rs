@@ -1,8 +1,11 @@
 //! The existing Hub Lore routes are the only source reader. Requests use the
 //! verified caller's Hub client, a fixed origin and exact immutable revisions.
-use crate::contract::{
-    ArtifactEvidence, BundleRoot, BundleSelection, RelativePath, RepositoryId, Revision,
-    SourceIdentity, SourceReceipt, valid_segment,
+use crate::{
+    contract::{
+        ArtifactEvidence, BundleRoot, BundleSelection, RelativePath, RepositoryId, Revision,
+        SourceIdentity, SourceReceipt, valid_segment,
+    },
+    simulation::{Citation, VerifiedSimulation},
 };
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use reqwest::{Client, Response, StatusCode, header::HeaderMap, redirect::Policy};
@@ -10,14 +13,14 @@ use serde::Deserialize;
 use sha2::{Digest as _, Sha384};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    future::Future,
     sync::Arc,
     time::{Duration, Instant},
 };
 use url::Url;
 use veoveo_hub_sdk::client::{CallError, HubClient};
 use veoveo_mcp_artifact::contract::{ArtifactId, ArtifactResource, ArtifactState, ReadArtifact};
-use veoveo_types::ResourceAddress as _;
-use veoveo_types::Sha384Digest;
+use veoveo_types::{ResourceAddress as _, ResourceUri, Sha384Digest};
 
 pub(crate) const MAX_FILE_BYTES: usize = 256 * 1024;
 const MAX_DIRECTORY_BYTES: usize = 1024 * 1024;
@@ -41,6 +44,8 @@ pub(crate) enum ReadError {
     Bound,
     #[error("the selected domain moved during the read")]
     Changed,
+    #[error("the selected class identity cannot be expressed by the SDK vocabulary profile")]
+    UnsupportedIdentity,
     #[error("the proposed change is invalid")]
     Proposal,
     #[error("the selected source could not be completely observed")]
@@ -79,7 +84,14 @@ impl Hub {
         Reader {
             hub: self.clone(),
             caller,
-            artifacts: Arc::new(tokio::sync::Mutex::new(ArtifactChecks::new())),
+            artifacts: Arc::new(tokio::sync::Mutex::new(PeerChecks::new(
+                ARTIFACT_ALLOWANCE,
+                ARTIFACT_READ_LIMIT,
+            ))),
+            simulation: Arc::new(tokio::sync::Mutex::new(PeerChecks::new(
+                SIM_ALLOWANCE,
+                SIM_READ_LIMIT,
+            ))),
         }
     }
     fn route(&self, segments: impl IntoIterator<Item = impl AsRef<str>>) -> Url {
@@ -96,38 +108,58 @@ impl Hub {
 pub(crate) struct Reader {
     hub: Hub,
     caller: HubClient,
-    artifacts: Arc<tokio::sync::Mutex<ArtifactChecks>>,
+    artifacts: Arc<tokio::sync::Mutex<PeerChecks<ArtifactId, ArtifactEvidence>>>,
+    simulation: Arc<tokio::sync::Mutex<PeerChecks<ResourceUri, VerifiedSimulation>>>,
 }
 // Separate bounded read phases reserve time for the final caller recheck.
 // Within a phase all publishers and nested selections share both elapsed
 // waiting time and the deduplicated owner responses for the same ID.
 const ARTIFACT_ALLOWANCE: Duration = Duration::from_secs(8);
 const ARTIFACT_READ_LIMIT: Duration = Duration::from_secs(5);
-struct ArtifactChecks {
+const SIM_ALLOWANCE: Duration = Duration::from_secs(15);
+const SIM_READ_LIMIT: Duration = Duration::from_secs(10);
+struct PeerChecks<Key, Proof> {
     remaining: Duration,
+    read_limit: Duration,
     unavailable: bool,
     incomplete: bool,
-    seen: BTreeMap<ArtifactId, Option<ArtifactEvidence>>,
+    seen: BTreeMap<Key, Option<Proof>>,
 }
-impl ArtifactChecks {
-    fn new() -> Self {
+impl<Key: Ord, Proof: Clone> PeerChecks<Key, Proof> {
+    fn new(allowance: Duration, read_limit: Duration) -> Self {
         Self {
-            remaining: ARTIFACT_ALLOWANCE,
+            remaining: allowance,
+            read_limit,
             unavailable: false,
             incomplete: false,
             seen: BTreeMap::new(),
         }
     }
-    fn allowance(&mut self) -> Option<Duration> {
+    async fn read<F, Fut>(&mut self, key: Key, fetch: F) -> Option<Proof>
+    where
+        F: FnOnce(Duration) -> Fut,
+        Fut: Future<Output = Result<Option<Proof>, CallError>>,
+    {
+        if let Some(record) = self.seen.get(&key) {
+            return record.clone();
+        }
         if self.remaining.is_zero() || self.unavailable {
             self.incomplete = true;
-            None
-        } else {
-            Some(self.remaining.min(ARTIFACT_READ_LIMIT))
+            self.seen.insert(key, None);
+            return None;
         }
-    }
-    fn charge(&mut self, elapsed: Duration) {
-        self.remaining = self.remaining.saturating_sub(elapsed);
+        let timeout = self.remaining.min(self.read_limit);
+        let started = Instant::now();
+        let reply = fetch(timeout).await;
+        // Charge elapsed time even for a denied or successful object read.
+        self.remaining = self.remaining.saturating_sub(started.elapsed());
+        if matches!(&reply, Err(CallError::Timeout(_) | CallError::Transport(_))) {
+            self.unavailable = true;
+            self.incomplete = true;
+        }
+        let proof = reply.ok().flatten();
+        self.seen.insert(key, proof.clone());
+        proof
     }
 }
 
@@ -210,41 +242,45 @@ impl Reader {
         self.hub.reader(self.caller.clone())
     }
     pub(crate) async fn incomplete(&self) -> bool {
-        self.artifacts.lock().await.incomplete
+        self.artifacts.lock().await.incomplete || self.simulation.lock().await.incomplete
     }
     pub(crate) async fn artifact(&self, id: ArtifactId) -> Option<ArtifactEvidence> {
-        let mut checks = self.artifacts.lock().await;
-        if let Some(record) = checks.seen.get(&id) {
-            return record.clone();
-        }
-        let Some(timeout) = checks.allowance() else {
-            checks.seen.insert(id, None);
-            return None;
-        };
-        let started = Instant::now();
-        let reply = self
-            .caller
-            .read(ReadArtifact { artifact: id })
-            .timeout(timeout)
-            .await;
-        checks.charge(started.elapsed());
-        if matches!(&reply, Err(CallError::Timeout(_) | CallError::Transport(_))) {
-            checks.unavailable = true;
-            checks.incomplete = true;
-        }
-        let proof = reply.ok().and_then(|entry| {
-            let record = entry.artifact;
-            if record.artifact_id != id || record.state != ArtifactState::Available {
-                return None;
-            }
-            Some(ArtifactEvidence {
-                resource: ArtifactResource::Artifact(id).to_uri().ok()?,
-                media_type: record.media_type.as_str().to_owned(),
-                bytes: record.size?.bytes(),
+        let caller = self.caller.clone();
+        self.artifacts
+            .lock()
+            .await
+            .read(id, move |timeout| async move {
+                let entry = caller
+                    .read(ReadArtifact { artifact: id })
+                    .timeout(timeout)
+                    .await?;
+                let record = entry.artifact;
+                if record.artifact_id != id || record.state != ArtifactState::Available {
+                    return Ok(None);
+                }
+                Ok(record.size.and_then(|size| {
+                    Some(ArtifactEvidence {
+                        resource: ArtifactResource::Artifact(id).to_uri().ok()?,
+                        media_type: record.media_type.as_str().to_owned(),
+                        bytes: size.bytes(),
+                    })
+                }))
             })
-        });
-        checks.seen.insert(id, proof.clone());
-        proof
+            .await
+    }
+    pub(crate) async fn simulation(
+        &self,
+        address: ResourceUri,
+        citation: Citation,
+    ) -> Option<VerifiedSimulation> {
+        let caller = self.caller.clone();
+        self.simulation
+            .lock()
+            .await
+            .read(address, move |timeout| async move {
+                citation.read(caller, timeout).await
+            })
+            .await
     }
 
     async fn get(&self, url: Url) -> Result<Response, ReadError> {
@@ -388,6 +424,24 @@ impl Reader {
             }
         }
         url
+    }
+
+    pub(crate) fn source_url(&self, identity: &SourceIdentity) -> Url {
+        self.path_url(
+            &identity.repository,
+            &identity.revision,
+            identity.path.as_str(),
+            false,
+        )
+    }
+
+    pub(crate) async fn exact_file(&self, logical: &SourceIdentity) -> Result<File, ReadError> {
+        let selection = BundleSelection {
+            repository: logical.repository.clone(),
+            revision: logical.revision.clone(),
+            root: BundleRoot::parse("").expect("repository root"),
+        };
+        self.file(&selection, &logical.path).await
     }
 
     /// A directory or link lookup uses the logical pinned tree. A folder response

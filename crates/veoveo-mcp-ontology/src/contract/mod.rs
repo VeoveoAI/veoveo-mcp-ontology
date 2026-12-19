@@ -3,6 +3,7 @@ mod ids;
 mod permissions;
 mod records;
 mod resource;
+mod world;
 pub use calls::*;
 #[cfg(feature = "server")]
 pub(crate) use ids::valid_segment;
@@ -12,3 +13,4 @@ pub use ids::{
 pub use permissions::{OntologyPermission, OntologyScope};
 pub use records::*;
 pub use resource::{AddressError, OntologyDocument, OntologyResource};
+pub use world::*;

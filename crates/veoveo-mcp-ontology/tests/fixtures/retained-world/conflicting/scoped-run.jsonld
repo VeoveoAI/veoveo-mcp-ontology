@@ -1,0 +1,65 @@
+[
+  {
+    "@id": "https://example.invalid/veoveo-scopes/run",
+    "@type": ["http://www.w3.org/2002/07/owl#Ontology"],
+    "http://www.w3.org/2002/07/owl#imports": [
+      {"@id": "https://example.invalid/veoveo-scopes/experiment"},
+      {"@id": "https://example.invalid/veoveo-scopes/project"},
+      {"@id": "https://veoveo.ai/vocab/PhysicalWorld"},
+      {"@id": "https://veoveo.ai/vocab/WarehouseWorld"}
+    ]
+  },
+  {
+    "@id": "https://example.invalid/veoveo-scopes/run/GoldenCargo",
+    "@type": ["http://www.w3.org/2002/07/owl#Class"],
+    "http://www.w3.org/2000/01/rdf-schema#subClassOf": [
+      {"@id": "https://example.invalid/veoveo-scopes/experiment/TrialCargo"}
+    ],
+    "http://www.w3.org/2004/02/skos/core#notation": [{"@value": "GoldenCargo"}]
+  },
+  {
+    "@id": "https://example.invalid/veoveo-scopes/run/assignedRover",
+    "@type": [
+      "http://www.w3.org/2002/07/owl#ObjectProperty",
+      "http://www.w3.org/2002/07/owl#FunctionalProperty"
+    ],
+    "http://www.w3.org/2004/02/skos/core#notation": [{"@value": "assignedRover"}],
+    "http://www.w3.org/2000/01/rdf-schema#domain": [
+      {"@id": "https://example.invalid/veoveo-scopes/run/GoldenCargo"}
+    ],
+    "http://www.w3.org/2000/01/rdf-schema#range": [
+      {"@id": "https://veoveo.ai/vocab/Vehicle"}
+    ]
+  },
+  {
+    "@id": "https://example.invalid/veoveo-scopes/run/manifest",
+    "@type": [
+      "http://www.w3.org/2002/07/owl#NamedIndividual",
+      "https://example.invalid/veoveo-scopes/run/GoldenCargo"
+    ],
+    "http://www.w3.org/2004/02/skos/core#notation": [{"@value": "GoldenCargoManifest"}]
+  },
+  {
+    "@id": "https://example.invalid/veoveo-scopes/run/GoldenCargoEast",
+    "@type": ["http://www.w3.org/2002/07/owl#NamedIndividual"],
+    "http://www.w3.org/2004/02/skos/core#notation": [{"@value": "GoldenCargoEast"}],
+    "http://www.w3.org/ns/prov#specializationOf": [
+      {"@id": "https://example.invalid/veoveo-scopes/run/manifest"}
+    ],
+    "https://example.invalid/veoveo-scopes/run/assignedRover": [
+      {"@id": "https://veoveo.ai/vocab/WarehouseWorld/rover-east"},
+      {"@id": "https://veoveo.ai/vocab/WarehouseWorld/rover-west"}
+    ]
+  },
+  {
+    "@id": "https://example.invalid/veoveo-scopes/run/GoldenCargoWest",
+    "@type": ["http://www.w3.org/2002/07/owl#NamedIndividual"],
+    "http://www.w3.org/2004/02/skos/core#notation": [{"@value": "GoldenCargoWest"}],
+    "http://www.w3.org/ns/prov#specializationOf": [
+      {"@id": "https://example.invalid/veoveo-scopes/run/manifest"}
+    ],
+    "https://example.invalid/veoveo-scopes/run/assignedRover": [
+      {"@id": "https://veoveo.ai/vocab/WarehouseWorld/rover-west"}
+    ]
+  }
+]

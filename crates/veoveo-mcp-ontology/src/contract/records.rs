@@ -63,6 +63,30 @@ pub struct ArtifactEvidence {
     pub media_type: String,
     pub bytes: u64,
 }
+/// A checked native execution reference. The native owner retains the history
+/// and the observation receipt. This projection conveys no authored inference.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum SimulationEvidence {
+    Run {
+        run: veoveo_types::TaskId,
+        report: ResourceUri,
+    },
+    Observation {
+        origin: veoveo_types::TaskId,
+        report: ResourceUri,
+        event_type: VocabularyIri,
+        entity: String,
+        point: String,
+        tick: u32,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SourceReference {
@@ -75,6 +99,8 @@ pub struct SourceReference {
     pub resource: Option<ResourceUri>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifact: Option<ArtifactEvidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub simulation: Option<SimulationEvidence>,
 }
 
 #[derive(

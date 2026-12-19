@@ -4,11 +4,13 @@
 use crate::{
     contract::{
         ArtifactEvidence, BundleSelection, BundleView, ConceptRecord, ConceptSummary,
-        MAX_PATH_DEPTH, OntologyResource, RelativePath, SourceReceipt, SourceReference,
+        MAX_PATH_DEPTH, OntologyResource, RelativePath, SimulationEvidence, SourceReceipt,
+        SourceReference,
     },
     identity,
     lore::{Entry, EntryKind, File, MAX_FILE_BYTES, Node, ReadError, Reader},
     okf::{self, Document, Reference},
+    simulation::{Citation, VerifiedSimulation},
 };
 use chrono::Utc;
 use sha2::{Digest as _, Sha384};
@@ -50,15 +52,38 @@ struct NativeEvidence {
     resource: ResourceUri,
     receipt: Option<SourceReceipt>,
     artifact: Option<ArtifactEvidence>,
+    simulation: Option<VerifiedSimulation>,
 }
 impl NativeEvidence {
+    fn reference(&self, raw: &str, id: Option<String>) -> SourceReference {
+        SourceReference {
+            id,
+            authored_resource: raw.to_owned(),
+            receipt: self.receipt.clone(),
+            resource: Some(self.resource.clone()),
+            artifact: self.artifact.clone(),
+            simulation: self
+                .simulation
+                .as_ref()
+                .map(|proof| proof.projection.clone()),
+        }
+    }
+
     fn target(&self) -> RelatedNode {
         RelatedNode {
             id: self.resource.clone(),
-            types: if self.artifact.is_some() {
-                vec![identity::entity()]
-            } else {
-                identity::types()
+            types: match self.simulation.as_ref().map(|proof| &proof.projection) {
+                Some(SimulationEvidence::Observation { event_type, .. }) => {
+                    let entity = identity::entity();
+                    if event_type == &entity {
+                        vec![entity]
+                    } else {
+                        vec![entity, event_type.clone()]
+                    }
+                }
+                Some(SimulationEvidence::Run { .. }) => vec![identity::entity()],
+                None if self.artifact.is_some() => vec![identity::entity()],
+                None => identity::types(),
             },
             referenced_by: vec![],
         }
@@ -409,7 +434,7 @@ impl<'a> Resolver<'a> {
             .reference(selection, path, raw, derived)
             .await?
             .ok_or(ReadError::Unavailable)?;
-        let (receipt, resource, artifact) = match reference {
+        let (receipt, resource) = match reference {
             Reference::Path(target) => {
                 let file = self.scopes[selection]
                     .scan
@@ -421,21 +446,16 @@ impl<'a> Resolver<'a> {
                     Some(identity::address(OntologyResource::source(
                         selection, target,
                     ))?),
-                    None,
                 )
             }
-            Reference::Authored => (None, None, None),
+            Reference::Authored => (None, None),
             Reference::Native => {
                 let proof = self
                     .native
                     .get(raw)
                     .and_then(Option::as_ref)
                     .ok_or(ReadError::Unavailable)?;
-                (
-                    proof.receipt.clone(),
-                    Some(proof.resource.clone()),
-                    proof.artifact.clone(),
-                )
+                return Ok(proof.reference(raw, id));
             }
         };
         Ok(SourceReference {
@@ -443,7 +463,8 @@ impl<'a> Resolver<'a> {
             authored_resource: raw.to_owned(),
             receipt,
             resource,
-            artifact,
+            artifact: None,
+            simulation: None,
         })
     }
     async fn native(&mut self, raw: &str) -> Result<bool, ReadError> {
@@ -468,6 +489,17 @@ impl<'a> Resolver<'a> {
                     resource: address,
                     receipt: None,
                     artifact: Some(proof),
+                    simulation: None,
+                })
+        } else if let Some((address, citation)) = Citation::parse(raw) {
+            self.reader
+                .simulation(address.clone(), citation)
+                .await
+                .map(|proof| NativeEvidence {
+                    resource: address,
+                    receipt: None,
+                    artifact: None,
+                    simulation: Some(proof),
                 })
         } else if let Ok(OntologyResource::Concept {
             repository,
@@ -490,6 +522,7 @@ impl<'a> Resolver<'a> {
                     resource: address,
                     receipt: Some(self.scopes[&selection].scan.files[&path].receipt.clone()),
                     artifact: None,
+                    simulation: None,
                 })
             } else {
                 None
@@ -773,23 +806,18 @@ impl Bundle {
         raw: &str,
         id: Option<String>,
     ) -> Result<SourceReference, ReadError> {
-        let (receipt, resource, artifact) = match okf::reference(path, raw, &self.paths, false)? {
+        let (receipt, resource) = match okf::reference(path, raw, &self.paths, false)? {
             Reference::Path(target) => (
                 Some(self.source_receipt(&target)?),
                 Some(identity::address(OntologyResource::source(
                     &self.selection,
                     target,
                 ))?),
-                None,
             ),
-            Reference::Authored => (None, None, None),
+            Reference::Authored => (None, None),
             Reference::Native => {
                 let proof = self.native.get(raw).ok_or(ReadError::Unavailable)?;
-                (
-                    proof.receipt.clone(),
-                    Some(proof.resource.clone()),
-                    proof.artifact.clone(),
-                )
+                return Ok(proof.reference(raw, id));
             }
         };
         Ok(SourceReference {
@@ -797,7 +825,8 @@ impl Bundle {
             authored_resource: raw.to_owned(),
             receipt,
             resource,
-            artifact,
+            artifact: None,
+            simulation: None,
         })
     }
     pub(crate) fn record(&self, path: &RelativePath) -> Result<ConceptRecord, ReadError> {
@@ -869,6 +898,15 @@ impl Bundle {
                 pairs.insert((identity::references(), target));
             }
         }
+        if let Some(Reference::Path(target)) = doc
+            .resource
+            .as_ref()
+            .and_then(|raw| okf::reference(path, raw, &self.paths, false).ok())
+            && target != *path
+            && (self.admitted.contains(&target) || self.supporting.contains(&target))
+        {
+            pairs.insert((identity::references(), target));
+        }
         for required in &self.sources[path] {
             pairs.insert((identity::derives_from(), required.clone()));
         }
@@ -888,14 +926,9 @@ impl Bundle {
                 );
             }
         }
-        // A feedback document describes its exact review target. It does not
-        // claim derivation merely by naming the original concept as resource.
-        if let Some(proof) = doc
-            .resource
-            .as_ref()
-            .and_then(|raw| self.native.get(raw))
-            .filter(|proof| proof.receipt.is_some())
-        {
+        // The described native asset is an independently admitted reference.
+        // A derivation needs its own explicit source entry.
+        if let Some(proof) = doc.resource.as_ref().and_then(|raw| self.native.get(raw)) {
             result.insert(
                 (identity::references(), proof.resource.clone()),
                 proof.target(),

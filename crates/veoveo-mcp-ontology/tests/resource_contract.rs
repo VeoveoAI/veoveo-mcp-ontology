@@ -2,7 +2,7 @@
 use veoveo_hub_sdk::{calls::ResourceRead, definition::TemplateRead, ontology::OntologyMarker};
 use veoveo_mcp_ontology::contract::{
     BundleRoot, BundleSelection, OntologyResource, ReadBundle, ReadConcept, ReadDescription,
-    RelativePath, RepositoryId, Revision,
+    ReadWorld, ReadWorldDescription, RelativePath, RepositoryId, Revision,
 };
 use veoveo_types::{ResourceAddress, ResourceTemplateUri};
 
@@ -82,4 +82,30 @@ fn roots_and_revisions_have_one_wire_identity() {
     }
     assert!(Revision::parse("main").is_err());
     assert!(Revision::parse("A".repeat(64)).is_err());
+}
+
+#[test]
+fn retained_world_has_one_exact_task_address_and_paired_description() {
+    let run = veoveo_types::TaskId::parse("019a5b30-0000-7000-8000-000000001001").unwrap();
+    let read = ReadWorld { run };
+    let resource = read.uri().unwrap();
+    let paired = ReadWorldDescription { run }.uri().unwrap();
+    assert_eq!(
+        ReadWorld::from_address(&OntologyResource::parse(resource.as_str()).unwrap())
+            .unwrap()
+            .run,
+        run
+    );
+    let source = ResourceTemplateUri::new(ReadWorld::TEMPLATE).unwrap();
+    let target = ResourceTemplateUri::new(ReadWorldDescription::TEMPLATE).unwrap();
+    let marker = OntologyMarker::new(&source, target).unwrap();
+    assert_eq!(marker.description_uri(&source, &resource).unwrap(), paired);
+    for raw in [
+        format!("{resource}?revision=wrong"),
+        format!("{resource}#selection"),
+        format!("ontology://worlds/{}", run.to_string().replace('-', "")),
+        format!("ontology://worlds/{}", run.to_string().to_uppercase()),
+    ] {
+        assert!(OntologyResource::parse(&raw).is_err(), "{raw}");
+    }
 }

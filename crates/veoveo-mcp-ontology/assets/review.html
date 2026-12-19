@@ -44,13 +44,17 @@ section+section,article+article{border-top:1px solid var(--line);padding-top:12p
 summary{cursor:pointer}
 .pill{display:inline-block;border:1px solid var(--line);padding:4px 8px;border-radius:99px;font-size:12px}
 .primary{border-color:var(--accent);color:var(--accent)}
+.world-row{display:grid;gap:5px;padding:8px 0;border-bottom:1px solid var(--line);min-width:0}
+.world-row button{width:100%}
+.world-row .uri{margin:0}
+.world-list{display:grid;gap:6px;margin:8px 0 14px;min-width:0}
 [hidden]{display:none!important}
 @media(max-width:820px){.workspace,.review-grid,.revision-comparison{grid-template-columns:minmax(0,1fr)}body{padding:10px}}
 </style>
 </head>
 <body>
 <main>
-<header><div class="header-copy"><h1>Ontology</h1><p class="muted">Review publisher-owned definitions, exact revisions and cited sources.</p></div><button id="refresh">Refresh domains</button></header>
+<header><div class="header-copy"><h1>Ontology</h1><p class="muted">Review publisher-owned definitions, exact revisions and retained worlds.</p></div><button id="refresh">Refresh domains</button></header>
 <p id="status" class="status" role="status">Connecting to the host…</p>
 <div class="workspace">
 <aside class="panel">
@@ -66,11 +70,38 @@ summary{cursor:pointer}
     <button class="primary" type="submit">Open revision</button>
    </form>
   </section>
+  <section>
+    <h3>Inspect a retained world</h3>
+    <form id="world-form">
+      <label>Sim evidence URI<input id="world-evidence" required autocomplete="off" placeholder="sim://runs/…/evidence"></label>
+      <button class="primary">Open retained world</button>
+    </form>
+  </section>
 </aside>
-<section class="panel" aria-label="Selected domain">
+<section class="panel" aria-label="Selected domain or retained world">
   <h2 id="domain-title">Select a domain</h2>
   <p id="domain-pin" class="uri"></p>
   <p id="domain-state" class="muted" role="status">Select a current publisher or enter an exact revision.</p>
+  <div id="retained-world" hidden>
+    <div id="world-summary"></div>
+    <section>
+      <h3>Classes and instances</h3>
+      <label>Qualified class<select id="world-class"></select></label>
+      <div id="world-class-detail"></div>
+      <div id="world-participant-detail" aria-live="polite"></div>
+      <form id="world-resolve">
+        <label>Resolve class by local name<input id="world-name" required autocomplete="off"></label>
+        <label>Declaring scope<select id="world-scope"><option value="">All scopes</option></select></label>
+        <button>Find class</button>
+      </form>
+      <div id="world-matches" aria-live="polite"></div>
+    </section>
+    <section>
+      <h3>Relationship facts</h3>
+      <label>Qualified relationship<select id="world-relationship"></select></label>
+      <div id="world-facts"></div>
+    </section>
+  </div>
   <div id="review" hidden>
     <div class="review-grid">
       <div><h3>Concepts</h3>
@@ -131,6 +162,7 @@ summary{cursor:pointer}
  let cursor=null,nextCursor=null,previous=[],bundle=null,selectedDomain=null,selectedUri=null,lastRecordRead=0;
  let currentMode=false,selectedPublisher=null,domainRows=[],rechecking=false;
  let reviewEpoch=0,previewEpoch=0,selectedRecord=null,reviewTarget=null;
+ let worldMode=false,retainedWorld=null,worldResolveEpoch=0,lastWorldRead=0,worldChecking=false;
  const object=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n;};
  const button=(label,click)=>{const n=node("button",label);n.type="button";n.addEventListener("click",click);return n;};
@@ -150,6 +182,8 @@ summary{cursor:pointer}
    if(!domainRows.length)$("domains").append(node("p","No current domains on this page.","muted"));
  }
  function clearSelection(){
+   worldMode=false;retainedWorld=null;worldResolveEpoch++;$("retained-world").hidden=true;
+   for(const id of ["world-summary","world-class","world-class-detail","world-participant-detail","world-scope","world-matches","world-relationship","world-facts"])$(id).replaceChildren();
    domainEpoch++;recordEpoch++;searchEpoch++;resetAuthoring();bundle=null;selectedDomain=null;selectedUri=null;selectedPublisher=null;currentMode=false;
    $("review").hidden=true;$("concepts").replaceChildren();$("matches").replaceChildren();
    $("detail").replaceChildren(node("p","Open a concept to review its source.","muted"));
@@ -169,7 +203,7 @@ summary{cursor:pointer}
      nextCursor=typeof answer.nextCursor==="string"?answer.nextCursor:null;
      $("next").disabled=!nextCursor;$("prev").disabled=!previous.length;
      $("status").textContent="Current domain listing.";
-   }catch{if(ticket===pageEpoch){domainRows=[];clearSelection();$("domains").replaceChildren(node("p","The domain listing is unavailable. Refresh to retry.","muted"));$("prev").disabled=!previous.length;}}
+   }catch{if(ticket===pageEpoch){domainRows=[];if(!worldMode)clearSelection();$("domains").replaceChildren(node("p","The domain listing is unavailable. Refresh to retry.","muted"));$("prev").disabled=!previous.length;}}
  }
  $("prev").addEventListener("click",()=>{cursor=previous.pop()??null;clearSelection();page();});
  $("next").addEventListener("click",()=>{if(nextCursor){previous.push(cursor);cursor=nextCursor;clearSelection();page();}});
@@ -296,9 +330,267 @@ summary{cursor:pointer}
    $("comparison").replaceChildren();$("amend-draft").disabled=true;$("draft-target").disabled=true;$("draft-cite").disabled=true;
    $("draft-branch").value="";
  }
- function evidenceNode(citation){
+ function nativeUuid(value){
+   return typeof value==="string"&&value.length===36&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
+ }
+ function worldTask(evidence){
+   const prefix="sim://runs/",suffix="/evidence";
+   if(typeof evidence!=="string"||!evidence.startsWith(prefix)||!evidence.endsWith(suffix))return null;
+   const task=evidence.slice(prefix.length,-suffix.length);
+   return nativeUuid(task)?task:null;
+ }
+ function sdkVocabulary(value){
+   if(typeof value!=="string")return false;
+   try{
+     const url=new URL(value);
+     return ["http:","https:"].includes(url.protocol)&&!url.username&&!url.password&&!url.search&&url.href===value;
+   }catch{return false;}
+ }
+ function checkedWorld(value,task,evidence){
+   if(!object(value)||value.run!==task||value.evidence!==evidence||value.resource!=="ontology://worlds/"+task
+       ||!nativeUuid(value.revision)||value.report!=="artifact://artifacts/"+value.revision
+       ||typeof value.root!=="string"||typeof value.interpretation!=="string"||!sdkVocabulary(value.domain))throw Error();
+   const domain=new URL(value.domain);
+   if(domain.pathname!=="/ontology/vocab/worlds/"+task||domain.hash)throw Error();
+   for(const key of ["scopes","classes","entities","instances","relationships","facts"]){
+     if(!Array.isArray(value[key])||value[key].length>(key==="scopes"?16:4096)||value[key].some(row=>!object(row)))throw Error();
+   }
+   if(!value.scopes.some(scope=>scope.scope===value.root))throw Error();
+   return value;
+ }
+ function option(value,label){
+   const result=node("option",label);result.value=value;return result;
+ }
+ function worldCurrent(value){return worldMode&&retainedWorld===value;}
+ function worldRows(value,title,rows,render){
+   const container=node("section"),body=node("div",undefined,"world-list"),controls=node("div",undefined,"controls");
+   container.append(node("h3",title+" ("+rows.length+")"),body,controls);
+   const count=24;let offset=0;
+   const paint=()=>{
+     if(!worldCurrent(value))return;
+     body.replaceChildren(...rows.slice(offset,offset+count).map(render));
+     controls.replaceChildren();
+     if(!rows.length){body.append(node("p","None.","muted"));return;}
+     if(rows.length>count){
+       const prev=button("Previous",()=>{offset=Math.max(0,offset-count);paint();});
+       const next=button("Next",()=>{offset+=count;paint();});
+       prev.disabled=offset===0;next.disabled=offset+count>=rows.length;
+       controls.append(prev,node("span",(offset+1)+"–"+Math.min(offset+count,rows.length)+" of "+rows.length,"muted"),next);
+     }
+   };
+   paint();return container;
+ }
+ function classButton(value,id){
+   const cls=value.classes.find(row=>row.id===id);
+   return cls?button(cls.label+" · "+cls.id,()=>{
+     if(!worldCurrent(value))return;
+     $("world-class").value=id;selectWorldClass();$("world-class").scrollIntoView?.({block:"nearest"});
+   }):node("p",id,"uri");
+ }
+ function participantButton(value,participant){
+   const rows=participant.kind==="entity"?value.entities:participant.kind==="instance"?value.instances:[];
+   const row=rows.find(item=>item.id===participant.id);
+   if(!row)return node("p",participant.id,"uri");
+   return button(row.label+" · "+row.id,()=>{
+     if(worldCurrent(value))showParticipant(value,participant.kind,row);
+   });
+ }
+ function factRow(value,fact){
+   const row=node("article",undefined,"world-row"),relation=value.relationships.find(item=>item.id===fact.relationship);
+   row.append(button((relation?.label??"Relationship")+" · "+fact.relationship,()=>{
+     if(!worldCurrent(value))return;
+     $("world-relationship").value=fact.relationship;selectWorldRelationship();$("world-relationship").scrollIntoView?.({block:"nearest"});
+   }));
+   for(const assignment of fact.assignments){
+     const role=node("div",undefined,"world-row");
+     role.append(node("h3",assignment.role));
+     for(const participant of assignment.participants)role.append(participantButton(value,participant));
+     row.append(role);
+   }
+   const id=node("details");id.append(node("summary","Fact identity"),node("p",fact.id,"uri"),node("p","Declared in "+fact.scope,"uri"));row.append(id);
+   return row;
+ }
+ function involvedFacts(value,ids){
+   return value.facts.filter(fact=>fact.assignments.some(assignment=>assignment.participants.some(participant=>ids.has(participant.id))));
+ }
+ function showParticipant(value,kind,row){
+   const detail=$("world-participant-detail"),entity=kind==="entity"?row:value.entities.find(entity=>entity.id===row.entity);
+   if(!entity)return;
+   detail.replaceChildren(node("h3",(kind==="entity"?"Entity · ":"Instance · ")+row.label),node("p",row.id,"uri"),node("p","Declared in "+row.scope,"uri"));
+   if(kind==="instance"){
+     detail.append(node("p","Specializes entity","muted"),participantButton(value,{kind:"entity",id:entity.id}));
+   }
+   detail.append(worldRows(value,"Declared classes",entity.types,id=>classButton(value,id)));
+   if(kind==="entity"){
+     const instances=value.instances.filter(instance=>instance.entity===entity.id);
+     detail.append(worldRows(value,"Instances",instances,instance=>participantButton(value,{kind:"instance",id:instance.id})));
+   }
+   detail.append(worldRows(value,"Involved facts",involvedFacts(value,new Set([row.id])),fact=>factRow(value,fact)));
+   detail.scrollIntoView?.({block:"nearest"});
+ }
+ function selectWorldClass(){
+   const value=retainedWorld,selected=$("world-class").value,detail=$("world-class-detail");
+   detail.replaceChildren();$("world-participant-detail").replaceChildren();
+   if(!value)return;
+   const cls=value.classes.find(row=>row.id===selected);
+   if(!cls){detail.append(node("p","Choose a class to inspect.","muted"));return;}
+   const children=value.classes.filter(row=>row.parents.includes(cls.id));
+   const entities=value.entities.filter(entity=>entity.types.includes(cls.id));
+   const ids=new Set(entities.map(entity=>entity.id));
+   const instances=value.instances.filter(instance=>ids.has(instance.entity));
+   for(const instance of instances)ids.add(instance.id);
+   detail.append(node("h3",cls.label),node("p",cls.id,"uri"),node("p","Declared in "+cls.scope,"uri"),
+     worldRows(value,"Parent classes",cls.parents,id=>classButton(value,id)),
+     worldRows(value,"Child classes",children,row=>classButton(value,row.id)),
+     worldRows(value,"Directly typed entities",entities,row=>participantButton(value,{kind:"entity",id:row.id})),
+     worldRows(value,"Instances of these entities",instances,row=>participantButton(value,{kind:"instance",id:row.id})),
+     worldRows(value,"Involved facts",involvedFacts(value,ids),fact=>factRow(value,fact)));
+ }
+ function selectWorldRelationship(){
+   const value=retainedWorld,selected=$("world-relationship").value,detail=$("world-facts");
+   detail.replaceChildren();
+   if(!value)return;
+   const relation=value.relationships.find(row=>row.id===selected);
+   if(!relation){detail.append(node("p","No relationship selected.","muted"));return;}
+   const facts=value.facts.filter(fact=>fact.relationship===relation.id);
+   detail.append(node("h3",relation.label),node("p",relation.id,"uri"),node("p","Declared in "+relation.scope,"uri"),
+     worldRows(value,"Roles",relation.roles,role=>{
+       const row=node("div",undefined,"world-row");
+       row.append(node("h3",role.name),classButton(value,role.target),
+         node("p","Participants "+role.min+"–"+(role.max??"unbounded")+" · "+role.kind,"muted"));
+       return row;
+     }),
+     worldRows(value,"Keys",relation.keys,key=>node("p",key.join(" + "))),
+     worldRows(value,"Facts",facts,fact=>factRow(value,fact)));
+ }
+ function showWorld(value,preferredClass,preferredRelationship){
+   retainedWorld=value;$("retained-world").hidden=false;
+   const current=()=>retainedWorld===value&&worldMode;
+   const graph=button("View interpretation graph",async()=>{
+     if(!current())return;
+     try{await veoveoApp.openLink("/catalog#record="+encodeURIComponent(value.resource));}
+     catch{if(current())$("domain-state").textContent="The host could not navigate. The world remains available below.";}
+   });
+   const summary=$("world-summary");
+   summary.replaceChildren(node("p",value.evidence,"uri"),node("p",value.report,"uri"),
+     node("p","Root "+value.root,"uri"),node("p","Recorded class "+value.eventType,"uri"),
+     node("p","Interpretation "+value.interpretation,"uri"),graph);
+   const sources=node("details");sources.append(node("summary","Authorized scopes and imports ("+value.scopes.length+")"));
+   const scopeItems=new Map(value.scopes.map(scope=>[scope.scope,node("details")]));
+   for(const scope of value.scopes){
+     const item=scopeItems.get(scope.scope);item.append(node("summary",scope.scope),node("p","Direct imports","muted"));
+     for(const imported of scope.imports)item.append(button(imported,()=>{
+       if(!worldCurrent(value))return;
+       const target=scopeItems.get(imported);
+       if(target){target.open=true;target.scrollIntoView?.({block:"nearest"});}
+     }));
+     if(!scope.imports.length)item.append(node("p","None.","muted"));
+     item.append(node("p","Declared capability requirements","muted"),
+       node("p",scope.requirements.join(" · ")||"None","uri"),node("p",scope.source.logical.path+" · "+scope.source.logical.revision,"uri"),
+       node("p",scope.source.contributor.repository+" · "+scope.source.contributor.path+" · "+scope.source.contributor.revision,"uri"),
+       node("p",scope.source.digest+" · "+scope.source.bytes+" bytes","uri"));
+     sources.append(item);
+   }
+   const raw=node("details");raw.append(node("summary","Raw verified world record"));
+   raw.addEventListener("toggle",()=>{if(raw.open&&worldCurrent(value)&&raw.childNodes.length===1)raw.append(node("pre",JSON.stringify(value,null,2)));});
+   summary.append(sources,raw);
+   const classes=value.classes.map(row=>option(row.id,row.label+" · "+row.id));
+   $("world-class").replaceChildren(option("","Choose a class"),...classes);
+   const relations=value.relationships.map(row=>option(row.id,row.label+" · "+row.id));
+   $("world-relationship").replaceChildren(option("","Choose a relationship"),...relations);
+   $("world-scope").replaceChildren(option("","All scopes"),...value.scopes.filter(row=>sdkVocabulary(row.scope)).map(row=>option(row.scope,row.scope)));
+   $("world-class").value=value.classes.some(row=>row.id===preferredClass)?preferredClass:"";
+   $("world-relationship").value=value.relationships.some(row=>row.id===preferredRelationship)?preferredRelationship:"";
+   selectWorldClass();selectWorldRelationship();
+ }
+ async function openWorld(evidence,previous){
+   clearSelection();worldMode=true;lastWorldRead=Date.now();
+   const ticket=domainEpoch,task=worldTask(evidence);
+   $("domain-title").textContent="Retained world";
+   if(!task){$("domain-state").textContent="Enter the exact native Sim run evidence URI.";return;}
+   $("domain-state").textContent="Reading the retained Task and exact authorized scope inputs…";
+   try{
+     const value=checkedWorld(await read("ontology://worlds/"+task),task,evidence);
+     if(ticket!==domainEpoch||!worldMode)return;
+     if(previous&&(previous.revision!==value.revision||previous.interpretation!==value.interpretation)){
+       throw Error("Retained interpretation changed.");
+     }
+     showWorld(value,previous?.class,previous?.relationship);
+     $("domain-pin").textContent=value.domain+" · "+value.revision;
+     $("domain-state").textContent="Verified retained source closure. Its declarations do not authorize native operations.";
+   }catch{
+     if(ticket===domainEpoch&&worldMode){clearSelection();$("domain-title").textContent="Retained world";$("domain-state").textContent="The retained world or a required source is unavailable. Reopen its exact evidence URI.";}
+   }
+ }
+ $("world-form").addEventListener("submit",event=>{event.preventDefault();openWorld($("world-evidence").value.trim());});
+ $("world-class").addEventListener("change",selectWorldClass);
+ $("world-relationship").addEventListener("change",selectWorldRelationship);
+ $("world-resolve").addEventListener("submit",async event=>{
+   event.preventDefault();if(!retainedWorld)return;
+   const value=retainedWorld,ticket=++worldResolveEpoch,label=$("world-name").value.trim(),scope=$("world-scope").value;
+   const current=()=>worldMode&&retainedWorld===value&&worldResolveEpoch===ticket;
+   $("world-matches").replaceChildren(node("p","Resolving the retained class…","muted"));
+   try{
+     const answer=await call("resolve_concept",{domain:value.domain,revision:value.revision,selector:{kind:"label",label},...(scope?{scope}: {})});
+     if(!current())return;
+     const choices=answer.status==="exact"?[answer.concept]:answer.status==="ambiguous"?answer.choices:answer.status==="missing"?[]:null;
+     if(!Array.isArray(choices))throw Error();
+     const buttons=choices.map(choice=>{
+       if(choice.domain!==value.domain||choice.revision!==value.revision||choice.resource!==value.resource||
+           !value.classes.some(row=>row.id===choice.term&&row.scope===choice.scope&&row.label===choice.label&&choice.label===label&&(!scope||scope===choice.scope)))throw Error();
+       return button(choice.label+" · "+choice.term,()=>{if(current()){$("world-class").value=choice.term;selectWorldClass();}});
+     });
+     $("world-matches").replaceChildren(node("p",choices.length===0?"No matching class.":choices.length===1?"Exact class.":"Multiple qualified classes share this name.","muted"),...buttons);
+   }catch{if(current()){
+     // A failed fresh resolution may be a loss of required access. Clear the
+     // old interpretation and require an explicit verified read.
+     clearSelection();$("domain-title").textContent="Retained world";$("domain-state").textContent="Class resolution could not be established. Reopen the retained world to inspect the exact declarations.";
+   }}
+ });
+ async function recheckWorld(){
+   if(!worldMode||!retainedWorld||worldChecking||document.hidden||Date.now()-lastWorldRead<60000)return;
+   worldChecking=true;
+   const value=retainedWorld;
+   try{await openWorld(value.evidence,{revision:value.revision,interpretation:value.interpretation,class:$("world-class").value,relationship:$("world-relationship").value});}
+   finally{worldChecking=false;}
+ }
+ function nativeEvidenceAddress(citation){
+   const proof=citation.simulation;
+   if(!object(proof)||typeof proof.report!=="string"||!proof.report.startsWith("artifact://artifacts/")||!nativeUuid(proof.report.slice("artifact://artifacts/".length)))return null;
+   let uri;
+   if(proof.kind==="run"&&nativeUuid(proof.run)){
+     uri="sim://runs/"+proof.run+"/evidence";
+   }else if(proof.kind==="observation"&&nativeUuid(proof.origin)){
+     const point=typeof proof.point==="string"?/^run-[0-9a-f]{32}:(0|[1-9][0-9]{0,19})$/.exec(proof.point):null;
+     if(!point||point[0]!==proof.point||BigInt(point[1])>18446744073709551615n)return null;
+     if(typeof proof.entity!=="string"||!proof.entity.length||proof.entity.length>64||/[\x00-\x1f\x7f]/.test(proof.entity)||!Number.isInteger(proof.tick)||proof.tick<0||proof.tick>4294967295)return null;
+     if(typeof proof.eventType!=="string")return null;
+     try{
+       const type=new URL(proof.eventType);
+       if(!["http:","https:"].includes(type.protocol)||type.username||type.password||type.search||/\s/.test(proof.eventType))return null;
+     }catch{return null;}
+     uri="sim://runs/"+proof.origin+"/events/"+proof.point;
+   }else return null;
+   return citation.resource===uri&&citation.authoredResource===uri?uri:null;
+ }
+ function evidenceNode(citation,current){
    const line=node("article");line.append(node("p",citation.authoredResource,"uri"));
-   if(citation.artifact)line.append(node("p","Artifact record available · "+citation.artifact.mediaType+" · "+citation.artifact.bytes+" bytes","muted"),node("p",citation.artifact.resource,"uri"),node("p","Contents and measurements remain unchecked by this read.","muted"));
+   if(citation.simulation){
+     const address=nativeEvidenceAddress(citation),proof=citation.simulation;
+     if(!address){line.append(node("p","The native evidence identity could not be established.","muted"));return line;}
+     if(proof.kind==="observation"){
+       line.append(node("p","Native measurement checked by Sim","muted"),node("p",proof.eventType,"uri"),node("p",proof.entity+" · tick "+proof.tick),node("p",proof.point,"uri"));
+     }else{
+       line.append(node("p","Retained execution evidence checked by Sim","muted"));
+     }
+     line.append(node("p",proof.report,"uri"),node("p","The interpretation remains the author's claim.","muted"));
+     const status=node("p","","muted");
+     line.append(button("View native evidence",async()=>{
+       if(!current())return;
+       try{await veoveoApp.openLink("/catalog#record="+encodeURIComponent(address));}
+       catch{if(current())status.textContent="The host could not navigate. The native reference is shown above.";}
+     }),status);
+   }else if(citation.artifact)line.append(node("p","Artifact record available · "+citation.artifact.mediaType+" · "+citation.artifact.bytes+" bytes","muted"),node("p",citation.artifact.resource,"uri"),node("p","Contents and measurements remain unchecked by this read.","muted"));
    else if(citation.receipt)line.append(node("p","Read under current access","muted"),node("p",citation.receipt.contributor.repository+" · "+citation.receipt.contributor.revision,"uri"),node("p",citation.receipt.contributor.path+" · "+citation.receipt.digest,"uri"));
    else line.append(node("p","Authored reference. Its contents were not independently read.","muted"));
    return line;
@@ -306,12 +598,12 @@ summary{cursor:pointer}
  function exactRecord(value,selection,path){
    return object(value)&&sameSelection(value.selection,selection)&&value.summary?.path===path&&value.summary?.concept?.revision===selection.revision&&typeof value.frontmatter==="string"&&typeof value.body==="string"&&object(value.source?.logical)&&value.source.logical.repository===selection.repository&&value.source.logical.revision===selection.revision&&value.source.logical.path===(selection.root?selection.root+"/":"")+path;
  }
- function comparisonCard(label,record){
+ function comparisonCard(label,record,current){
    const card=node("article");card.append(node("h3",label));
    if(!record){card.append(node("p","The exact base directory has no entry for the selected path.","muted"));return card;}
    card.append(node("p",record.summary.concept.label),node("p",record.summary.status+" · "+record.summary.trust+" · "+record.summary.freshness,"muted"),node("p",record.selection.revision+" · "+record.source.digest,"uri"),node("pre",record.frontmatter),node("pre",record.body));
-   for(const citation of record.sources??[])card.append(evidenceNode(citation));
-   if(record.describedResource)card.append(node("h3","Described asset"),evidenceNode(record.describedResource));
+   for(const citation of record.sources??[])card.append(evidenceNode(citation,current));
+   if(record.describedResource)card.append(node("h3","Described asset"),evidenceNode(record.describedResource,current));
    return card;
  }
  $("compare-form").addEventListener("submit",async event=>{
@@ -322,7 +614,7 @@ summary{cursor:pointer}
    try{
      const answer=await call("compare_concept",{base,path,proposedRevision});if(!current())return;
      if(!sameSelection(answer.base,base)||!sameSelection(answer.proposed,proposed)||answer.path!==path||!exactRecord(answer.after,proposed,path)||(answer.before!=null&&!exactRecord(answer.before,base,path)))throw Error();
-     const grid=node("div",undefined,"revision-comparison");grid.append(comparisonCard("Selected revision",answer.before),comparisonCard("Proposed revision",answer.after));
+     const grid=node("div",undefined,"revision-comparison");grid.append(comparisonCard("Selected revision",answer.before,current),comparisonCard("Proposed revision",answer.after,current));
      const tip=answer.currentDefault;$("comparison").replaceChildren(node("p",tip?"Current publisher default · "+tip.branch+" · "+tip.revision:"No current publisher default was established.","muted"),grid);
    }catch{if(current())$("comparison").replaceChildren(node("p","Both revisions and their sources must be readable. Refresh the selection and try again.","muted"));}
  });
@@ -358,8 +650,8 @@ summary{cursor:pointer}
      if(!sameSelection(answer.base,base)||answer.path!==path||answer.baseTip?.revision!==base.revision||(branchMode==="working_branch"&&answer.baseTip?.branch!==branch.branch)||typeof answer.file!=="string"||typeof answer.digest!=="string"||!Array.isArray(answer.sources)||(change==="amend"?!exactRecord(answer.before,base,path):answer.before!=null))throw Error();
      const text=node("textarea");text.readOnly=true;text.rows=12;text.value=answer.file;text.setAttribute("aria-label","Prepared OKF file");
      $("preview").replaceChildren(node("h3","Checked draft preview"),node("p","Base "+answer.baseTip.branch+" · "+answer.baseTip.revision,"uri"),node("p",path+" · "+answer.digest,"uri"),node("p","Copy this file into your Lore workspace at the stated base. Review and push it through Lore to make a proposal available. The preview has not been published.","muted"),text);
-     for(const citation of answer.sources)$("preview").append(evidenceNode(citation));
-     if(answer.describedResource)$("preview").append(node("h3","Review target or described asset"),evidenceNode(answer.describedResource));
+     for(const citation of answer.sources)$("preview").append(evidenceNode(citation,current));
+     if(answer.describedResource)$("preview").append(node("h3","Review target or described asset"),evidenceNode(answer.describedResource,current));
    }catch{if(current())$("preview").replaceChildren(node("p","The selected branch tip, change, or required evidence could not be established. Reopen the exact base before preparing another draft.","muted"));}
  });
  function renderRecord(record,current){
@@ -377,8 +669,8 @@ summary{cursor:pointer}
      node("p",record.source.contributor.repository+" · "+record.source.contributor.revision,"uri"),
      node("p",record.source.contributor.path+" · "+record.source.digest,"uri"));
    const references=node("section");references.append(node("h3","Cited sources"));
-   for(const citation of record.sources??[])references.append(evidenceNode(citation));
-   if(record.describedResource){references.append(node("h3","Described asset"),evidenceNode(record.describedResource));}
+   for(const citation of record.sources??[])references.append(evidenceNode(citation,current));
+   if(record.describedResource){references.append(node("h3","Described asset"),evidenceNode(record.describedResource,current));}
    if(!(record.sources??[]).length)references.append(node("p","No source entries.","muted"));
    const metadata=node("details");metadata.append(node("summary","Original OKF frontmatter"),node("pre",record.frontmatter));
    const edges=node("section");edges.append(node("h3","Directed relationships"));const listing=node("div");listing.id="edges";listing.append(node("p","Reading relationships…","muted"));const controls=node("div",undefined,"controls");controls.id="edge-controls";edges.append(listing,controls);
@@ -418,8 +710,9 @@ summary{cursor:pointer}
      }
    }finally{rechecking=false;}
  }
- window.addEventListener("focus",recheck);
- document.addEventListener("visibilitychange",()=>{if(!document.hidden)recheck();});
+ window.addEventListener("focus",()=>{if(worldMode)recheckWorld();else recheck();});
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden){if(worldMode)recheckWorld();else recheck();}});
+ window.setInterval?.(recheckWorld,60000);
  async function start(){
    try{await veoveoApp.connect("Ontology");initialized=true;await page();}
    catch{$("status").textContent="The review App could not connect to its host.";}

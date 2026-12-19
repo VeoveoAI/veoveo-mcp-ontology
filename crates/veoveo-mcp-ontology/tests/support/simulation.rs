@@ -1,0 +1,255 @@
+//! Synthetic native-owner replies exercise typed admission and proof binding.
+//! These records do not establish that physical measurements took place.
+use rmcp::{
+    ErrorData, RoleServer,
+    model::{Implementation, ServerConfig},
+    service::RequestContext,
+};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, LazyLock, Mutex},
+    time::Duration,
+};
+use veoveo_hub_sdk::{
+    docs::ServerDocs,
+    hosting::{
+        DomainServer, Hosted, ReadCache, ResourceBuilder, RoutePolicy, Routes, hub_identity,
+        testing::{self, TestMesh},
+    },
+    server_contract::{McpServerContract, McpServerSetup},
+};
+use veoveo_mcp_sim::api::{
+    SimPermission, SimProvider, SimScope,
+    evidence::{ObservationEvidence, ReadObservationEvidence, ReadRunEvidence, RunEvidence},
+};
+use veoveo_types::{ResourceScheme, ServerSlug};
+
+pub const RUN: &str = "019a5b30-0000-7000-8000-000000001001";
+pub const OTHER: &str = "019a5b30-0000-7000-8000-000000001002";
+pub const POINT: &str = "run-abababababababababababababababab:1";
+pub const OTHER_POINT: &str = "run-abababababababababababababababab:2";
+pub const EVENT: &str =
+    "sim://runs/019a5b30-0000-7000-8000-000000001001/events/run-abababababababababababababababab:1";
+pub const EVIDENCE: &str = "sim://runs/019a5b30-0000-7000-8000-000000001001/evidence";
+pub const CLASS: &str = "https://veoveo.ai/vocab/Delivery";
+const SNAPSHOT: &str = "019a5b30-0000-7000-8000-000000001003";
+const RECORDING: &str = "019a5b30-0000-7000-8000-000000001004";
+
+#[derive(Default)]
+pub struct State {
+    pub denied_event: bool,
+    pub event_class: Option<String>,
+    pub denied_run: bool,
+    pub displaced_event: bool,
+    pub displaced_run: bool,
+    pub change_after_first: bool,
+    pub event_delay: Duration,
+    pub reads: Vec<String>,
+    pub world_records: BTreeMap<String, RunEvidence>,
+    pub change_world_after_first: bool,
+}
+#[derive(Clone, Default)]
+struct Owner {
+    state: Arc<Mutex<State>>,
+}
+struct Contract;
+impl McpServerContract for Contract {
+    type Server = Owner;
+    type Provider = SimProvider;
+    type Scope = SimScope;
+    fn scheme() -> ResourceScheme {
+        ResourceScheme::parse("sim").unwrap()
+    }
+    fn scopes() -> &'static [SimScope] {
+        <SimScope as veoveo_types::Vocabulary>::ALL
+    }
+    fn documents() -> &'static ServerDocs {
+        static DOCS: LazyLock<ServerDocs> = LazyLock::new(|| {
+            ServerDocs::new(ServerSlug::parse("sim").unwrap())
+                .with_doc("agents", "Agents", "# Synthetic simulation evidence")
+                .with_doc("design", "Design", "# Evidence binding tests only")
+        });
+        &DOCS
+    }
+    fn server_config() -> ServerConfig {
+        let mut config = ServerConfig::default();
+        config.server_info = Implementation::new("sim", "1");
+        config
+    }
+}
+impl DomainServer for Owner {
+    type Contract = Contract;
+    fn setup() -> &'static McpServerSetup<Contract> {
+        static SETUP: LazyLock<McpServerSetup<Contract>> =
+            LazyLock::new(|| McpServerSetup::new().unwrap());
+        &SETUP
+    }
+    fn routes() -> &'static Routes<Self> {
+        static ROUTES: LazyLock<Routes<Owner>> = LazyLock::new(|| {
+            let policy = RoutePolicy::permission(SimPermission::RunsRead).unwrap();
+            Routes::builder(policy.clone())
+                .template::<ReadRunEvidence, _, _>(
+                    ResourceBuilder::new("Synthetic run evidence")
+                        .policy(policy.clone())
+                        .cache(ReadCache::NoStore)
+                        .reader(read_run),
+                )
+                .template::<ReadObservationEvidence, _, _>(
+                    ResourceBuilder::new("Synthetic observation evidence")
+                        .policy(policy)
+                        .cache(ReadCache::NoStore)
+                        .reader(read_event),
+                )
+                .build()
+        });
+        &ROUTES
+    }
+}
+
+fn sha384(byte: &str) -> String {
+    format!("sha384:{}", byte.repeat(48))
+}
+fn source() -> Value {
+    let identity = json!({"repository":"ab".repeat(16),"revision":"cd".repeat(32),"path":"private-fixture/world.jsonld"});
+    json!({"logical":identity,"contributor":identity,"digest":sha384("ab"),"bytes":100})
+}
+fn meaning() -> Value {
+    json!({"eventType":CLASS,"label":"Delivery","definition":sha384("ab"),"interpretation":sha384("cd")})
+}
+fn member() -> Value {
+    json!({"task":RUN,
+        "report":{"artifact":super::artifact::FIRST,"sha256":"aa".repeat(32),"bytes":1000},
+        "snapshot":{"artifact":SNAPSHOT,"sha256":"bb".repeat(32),"bytes":2000}})
+}
+fn event_origin(point: &str) -> Value {
+    json!({"originTask":RUN,"eventRef":format!("runs/{RUN}/observation/rover-east"),"point":point})
+}
+fn unavailable() -> ErrorData {
+    ErrorData::resource_not_found("Unavailable", None)
+}
+async fn read_event(
+    owner: Owner,
+    request: ReadObservationEvidence,
+    context: RequestContext<RoleServer>,
+) -> Result<ObservationEvidence, ErrorData> {
+    hub_identity(&context)?;
+    assert_eq!(request.run.to_string(), RUN);
+    assert!(matches!(request.point.as_str(), POINT | OTHER_POINT));
+    let (denied, displaced, generation, delay, event_class) = {
+        let mut state = owner.state.lock().unwrap();
+        state.reads.push(request.point.clone());
+        let repeated = state
+            .reads
+            .iter()
+            .filter(|point| point.as_str() == POINT)
+            .count()
+            > 1;
+        (
+            state.denied_event,
+            state.displaced_event,
+            if state.change_after_first && repeated {
+                1
+            } else {
+                0
+            },
+            state.event_delay,
+            state.event_class.clone(),
+        )
+    };
+    if request.point == OTHER_POINT {
+        return Err(unavailable());
+    }
+    if !delay.is_zero() {
+        tokio::time::sleep(delay).await;
+    }
+    if denied {
+        return Err(unavailable());
+    }
+    let point = if displaced { OTHER_POINT } else { POINT };
+    let mut meaning = meaning();
+    if let Some(event_class) = event_class {
+        meaning["eventType"] = json!(event_class);
+    }
+    Ok(serde_json::from_value(json!({
+        "origin":event_origin(point),"meaning":meaning,"definitionSource":source(),
+        "entity":"rover-east","tick":7,"receipt":{"privateFixtureGeneration":generation},
+        "member":member()
+    }))
+    .unwrap())
+}
+async fn read_run(
+    owner: Owner,
+    request: ReadRunEvidence,
+    context: RequestContext<RoleServer>,
+) -> Result<RunEvidence, ErrorData> {
+    hub_identity(&context)?;
+    let id = request.run.to_string();
+    let (denied, displaced, record, changed) = {
+        let mut state = owner.state.lock().unwrap();
+        let record = state.world_records.get(&id).cloned();
+        if record.is_none() {
+            assert_eq!(id, RUN);
+        }
+        state.reads.push("run".into());
+        let repeated = state
+            .reads
+            .iter()
+            .filter(|read| read.as_str() == "run")
+            .count()
+            > 1;
+        (
+            state.denied_run,
+            state.displaced_run,
+            record,
+            state.change_world_after_first && repeated,
+        )
+    };
+    if denied {
+        return Err(unavailable());
+    }
+    let mut evidence = record.unwrap_or_else(|| serde_json::from_value(run_value()).unwrap());
+    if displaced {
+        evidence.run = veoveo_types::TaskId::parse(if id == RUN { OTHER } else { RUN }).unwrap();
+    }
+    if changed {
+        evidence.inputs.script_digest = veoveo_types::Sha384Digest::from_bytes([5; 48]);
+    }
+    Ok(evidence)
+}
+
+pub fn run_value() -> Value {
+    let bound = member();
+    let input = json!({"sha256":"dd".repeat(32),"source":source()});
+    json!({
+        "run":RUN,"report":bound["report"],
+        "recording":{"artifact":RECORDING,"sha256":"cc".repeat(32),"bytes":3000},
+        "snapshot":bound["snapshot"],"historyMembers":[bound],
+        "history":{"meaning":meaning(),"definitionSource":source(),"historyTask":RUN,
+            "sources":[{"task":RUN,"report":super::artifact::FIRST,"reportSha256":"aa".repeat(32),
+                "snapshot":SNAPSHOT,"snapshotSha256":"bb".repeat(32)}],
+            "events":[event_origin(POINT)]},
+        "point":POINT,"lastTick":7,"fork":null,"rerunPredecessor":null,"execution":"background",
+        "simPackageVersion":"0.1.0","axionomyRevision":"ef".repeat(20),"continuationId":null,
+        "inputs":{"scenario":input,"scriptDigest":sha384("ef"),
+            "script":{"engineRevision":"fixture","profile":{"name":"fixture","imports":"disabled","phases":{},"mutuallyExclusive":[],"effects":[]},
+                "interfaceDigest":sha384("12"),"sourceDigest":sha384("34")},
+            "modules":{},"setup":[],"models":[{"entity":"rover-east","input":input}],
+            "visuals":[],"groundSha256":null,"world":{"https://example.invalid/fixture":source()},"economy":input},
+        "limits":["missingServerSourceRevision","missingContinuationFingerprint"]
+    })
+}
+pub fn serve(mesh: &mut TestMesh) -> Arc<Mutex<State>> {
+    let owner = Owner::default();
+    let state = owner.state.clone();
+    mesh.register_server(
+        ServerSlug::parse("sim").unwrap(),
+        Owner::routes().authorization(),
+    );
+    mesh.serve(
+        testing::for_domain::<Owner>()
+            .handler(move || Hosted::new(owner.clone()))
+            .build(),
+    );
+    state
+}

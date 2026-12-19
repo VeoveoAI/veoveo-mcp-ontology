@@ -165,10 +165,9 @@ async fn prepare_exact(
     let doc = okf::decode(&request.path, file.as_bytes(), now)?.ok_or(ReadError::Invalid)?;
     let evidence = Bundle::check_preview(reader, &request.base, &request.path, &doc).await?;
     if request.kind.eq_ignore_ascii_case("finding")
-        && !evidence
-            .sources
-            .iter()
-            .any(|source| source.receipt.is_some() || source.artifact.is_some())
+        && !evidence.sources.iter().any(|source| {
+            source.receipt.is_some() || source.artifact.is_some() || source.simulation.is_some()
+        })
     {
         return Err(ReadError::Unavailable);
     }

@@ -71,7 +71,7 @@ fn server_config() -> ServerConfig {
 
 /// What the server is and which skill says how to use it. A server's instructions say no
 /// more: its guidance is in its skills.
-const INSTRUCTIONS: &str = "Reads publisher-owned domain definitions and exact review revisions as the caller. Its skill says \
+const INSTRUCTIONS: &str = "Reads publisher-owned definitions, exact review revisions and retained world interpretations as the caller. Its skill says \
      how: skill://ontology/review-domains/SKILL.md.";
 
 #[cfg(test)]
@@ -108,6 +108,8 @@ mod tests {
             "ontology://concepts/{repository}/{revision}/{root_key}/{+path}",
             "ontology://descriptions/concepts/{repository}/{revision}/{root_key}/{+path}",
             "ontology://sources/{repository}/{revision}/{root_key}/{+path}",
+            "ontology://worlds/{run}",
+            "ontology://descriptions/worlds/{run}",
         ] {
             assert!(
                 setup

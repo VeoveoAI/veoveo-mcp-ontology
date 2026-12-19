@@ -36,8 +36,9 @@ SDK's native registration key directory. The service has no domain
 database or persistent checkout of the publisher's files.
 
 The hosted service declares `ontology.concepts.read`. It reaches Lore
-through the Hub as the reader. When a request needs Embedding or
-Artifact, use the corresponding typed client and declare only the
+through the Hub as the reader. When a request needs Embedding, Artifact
+or a measured event or run from Sim, use the corresponding typed client
+and declare only the
 delegated operation the server uses. Discovery requires neither a
 catalog entry configured by hand nor a change to another server's App.
 Watching a source branch deploys the software. Only a publisher's
@@ -185,6 +186,15 @@ concept yields `dcterms:references`. A verified derivation from an
 entity uses `prov:wasDerivedFrom`. A readable replacement uses
 `dcterms:isReplacedBy`. Emit only statements justified by the selected
 source and current reads. Keep native evidence in the owner's vocabulary.
+Use `prov:Entity` as the SHACL target of both reference and derivation
+paths. A referenced concept also retains `skos:Concept`. A verified
+Artifact, run evidence record or observation record can be the subject
+of feedback. Its address is a `dcterms:references` target even when
+the feedback lists different supporting sources. If both roles are
+explicit and verified, preserve both predicates. An observation record
+is a PROV Entity and retains its exact event class from Sim. The
+record describes a measured occurrence and is distinct from the
+simulation activity. Only a replacement must be a SKOS concept.
 Use the same statements for relationship paging and JSON-LD. Text
 matching, shared tags and Markdown links do not imply a hierarchy,
 equivalence, causal relationship or successful computation.
@@ -320,6 +330,125 @@ value, a reader must reopen the native measurement, its exact definition
 and its evidence with the appropriate owner's contract. Sim's consumer
 attester is one example. A knowledge document can explain that result
 and link to it while remaining an authored interpretation.
+
+### Native measurements as evidence
+
+A finding about a particular execution can depend on more than access to
+a report file. Cite the record the finding needs in OKF `sources`.
+For a measured event, use
+[Sim's native observation](https://github.com/VeoveoAI/veoveo-mcp-sim/blob/main/crates/veoveo-mcp-sim/DESIGN.md#inspecting-the-evidence)
+at `sim://runs/{origin}/events/{point}`. For membership in a selected
+history or a claim about the experiment's inputs, cite the execution's
+`sim://runs/{run}/evidence`. To claim that an inherited measurement
+appears in a particular child, cite both. Cite a specific report as an
+Artifact when its content also supports the conclusion. Keep feedback
+about a record distinct from derivation from it.
+
+Admit these two forms through Sim's contract feature. The typed native
+reader reopens the selected evidence under the current caller. Check
+the canonical URI, Task, origin and selected point or run, the bound
+report and the qualified class returned by the owner. A read of a
+different event or a response with an inconsistent subject cannot support
+the claim. Keep the SDK routes explicit. Unsupported, ambiguous or
+differently selected providers cannot be reached by rewriting a reference
+or falling back to a different server. Never dispatch a URL or a tool
+named by a document.
+
+The reviewer sees the native resource and report identity. For an
+observation also show its actual qualified class, recorded entity, point
+and tick. Preserve the event type on the relationship target. A run's
+evidence record is a PROV Entity, distinct from the activity it describes.
+Do not copy unrestricted report text, an entire history or the raw receipt
+into a preview. Use the same projection in proposal checks and the App.
+Offer a way to inspect the checked resource through the Catalog. The
+publisher retains responsibility for the interpretation and choice of
+evidence. Sim determines which observations occurred, which belong to a
+history and whether a receipt is valid. A document cannot manufacture
+a native observation by labeling itself as one.
+
+Use the same rules for withdrawal, fresh review and incomplete results
+as for Artifact. Bound each peer's elapsed waits independently inside
+each request phase. A batch of slow simulation reads cannot spend the
+allowance for file records. Deduplicate an exact source in that phase
+only. A change of evidence during admission or ranking invalidates its
+dependent results. Recheck every dependency of a saved reference,
+proposal and comparison. The absence of a particular grant or server
+leaves independent definitions readable. Keep this integration on the
+hosting side. The standalone Ontology contract has no Sim execution or
+runtime dependency.
+
+## Inspecting a retained world
+
+A local definition must remain interpretable after execution without
+joining the publisher catalog. An explicit read of
+`ontology://worlds/{run}` starts with the selected Sim Task's verified
+`sim://runs/{run}/evidence` under the same caller. This is a read-only
+projection. Sim owns admission, observations, execution and the receipt
+for each scope. Core owns declaration decoding and composition. Ontology
+connects the two for a reader. It neither runs a script nor admits a
+physical operation.
+
+Use the world receipts from that exact response. Reopen each logical
+path through the caller's normal Hub Lore route. Require the same logical
+and contributing identities, byte count and SHA-384. Resolve the
+complete closure with Core's expanded JSON-LD reader and composition
+rules. The single root of the admitted import graph is the only scope
+with no incoming import. Reject a missing or ambiguous root, a cycle,
+an extra disconnected declaration or a different closure. Interpret
+recorded capability requirements as declarations only. Reconstructing
+a graph makes no assertion about which capabilities are available now.
+
+Limit the read to 16 scopes, 256 KiB each and 2 MiB in total, depth
+eight and 4,096 declarations. Bound the response and the total operation.
+Recheck the evidence and the required current grants before answering.
+If any check fails, withhold the result. Never substitute another Task,
+a newer branch, an identically named term or a different source with the
+same bytes. Do not retain private input bytes or a cross-request cache.
+
+Return the run evidence address, report identity, root, source pins,
+explicit imports, requirements and resolved classes, entities, instances,
+relationships and facts. Preserve each qualified identifier, declaring
+scope and role assignment. Keep source references inert. Pair the
+world with `ontology://descriptions/worlds/{run}` through the SDK.
+Describe the interpretation as a PROV Entity derived from the checked
+Sim evidence. The description has the same authorization requirements
+as the world itself. The App can open this address in the live Catalog.
+
+Include an exact world domain IRI and native revision in the record.
+Use the issuer and selected Task to name this domain and the immutable
+report identity for its revision. An existing `resolve_concept` query
+can select this domain and revision explicitly to look up a world
+class by its exact IRI or local name. The optional scope restricts the
+declaring scope. Return its declared class identity, scope, revision
+and the world resource that contains it. Return ambiguity for repeated
+names in different scopes. An entity or an instance is never an alias
+for its class. No unscoped query, current domain listing, search or
+publication operation scans retained worlds.
+
+Preserve every Core identifier verbatim in the world record. The
+SDK's vocabulary IRI profile for concept resolution is narrower. If
+any matching class or declaring scope falls outside that profile,
+report an unsupported resolution for the matching set. Keep the full
+record readable. Do not mint aliases or silently drop a candidate.
+
+The review App accepts a selected Sim evidence address and shows the
+world separately from current domains. Let a person follow the imports,
+inspect a class and its instances, and check who occupies the roles in
+each relationship. Keep qualified identities visible for duplicate
+names. Clear the previous result on selection, errors and loss of access.
+Recheck a visible result and ignore out-of-order responses. An empty or
+unavailable world cannot delay reading an ordinary knowledge bundle.
+
+Present the declarations as navigable relationships. Show a compact
+class hierarchy, the entities typed by the active class, their separate
+instances and the facts that involve them. Give each role its actual
+name and target. Use a group of role assignments for a fact with
+several participants, preserving its arity. A qualified identifier is
+available even for a repeated display name. Provide source details and
+the raw record on demand. Navigating the current authorized projection
+uses no new network reads. Keep large lists bounded and usable by
+keyboard on narrow screens.
+Publishing a local definition remains a separate, deliberate Lore change.
 
 ## Contributing and reviewing
 

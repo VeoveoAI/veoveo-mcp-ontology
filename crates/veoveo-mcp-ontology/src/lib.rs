@@ -16,3 +16,8 @@ pub mod mcp;
 mod okf;
 #[cfg(feature = "server")]
 pub mod server;
+
+#[cfg(feature = "server")]
+mod simulation;
+#[cfg(feature = "server")]
+mod world;

@@ -4,6 +4,10 @@
 mod artifact;
 #[path = "support/embedding.rs"]
 mod embedding;
+#[path = "support/simulation.rs"]
+mod simulation;
+#[path = "support/world.rs"]
+mod world;
 
 use axum::{
     Json, Router,
@@ -44,6 +48,8 @@ fn contributor_revision() -> String {
 const ROOT: &str = "knowledge";
 
 struct NativeState {
+    simulation: bool,
+    withdraw_world_contributor_after_read: bool,
     opted: bool,
     root_granted: bool,
     contributor_granted: bool,
@@ -57,6 +63,8 @@ struct NativeState {
 impl Default for NativeState {
     fn default() -> Self {
         Self {
+            simulation: false,
+            withdraw_world_contributor_after_read: false,
             opted: true,
             root_granted: true,
             contributor_granted: true,
@@ -104,7 +112,11 @@ async fn branches(State(state): State<Shared>, Path(repository): Path<String>) -
     Json(json!({"repository":repository,"branches":[{"name":"published","latest":tip}]}))
         .into_response()
 }
-fn corpus(repository: &str, selector: &str) -> BTreeMap<&'static str, &'static str> {
+fn corpus(
+    repository: &str,
+    selector: &str,
+    simulation: bool,
+) -> BTreeMap<&'static str, &'static str> {
     if repository == Q {
         return BTreeMap::from([
             (
@@ -179,6 +191,22 @@ fn corpus(repository: &str, selector: &str) -> BTreeMap<&'static str, &'static s
             "---\ntype: Reference\nsources: {resource: 'artifact://artifacts/019a5b30-0000-7000-8000-000000000002'}\n---\nIndependent material.",
         ),
     ]);
+    if simulation {
+        entries.extend([
+            ("measured.md", "---\ntype: Finding\ntitle: Measured finding\nsources: [{id: event, resource: 'sim://runs/019a5b30-0000-7000-8000-000000001001/events/run-abababababababababababababababab:1'}, {id: history, resource: 'sim://runs/019a5b30-0000-7000-8000-000000001001/evidence'}, {id: report, resource: 'artifact://artifacts/019a5b30-0000-7000-8000-000000000001'}]\n---\nAuthored interpretation of the selected history."),
+            ("measurement-only.md", "---\ntype: Finding\ntitle: Observation finding\nsources: {resource: 'sim://runs/019a5b30-0000-7000-8000-000000001001/events/run-abababababababababababababababab:1'}\n---\nDepends only on the native observation."),
+            ("run-only.md", "---\ntype: Finding\ntitle: Execution finding\nsources: {resource: 'sim://runs/019a5b30-0000-7000-8000-000000001001/evidence'}\n---\nDepends only on the selected execution."),
+            ("measured-child.md", "---\ntype: Finding\nsources: {resource: /measured.md}\n---\nTransitive native source."),
+            ("feedback-event.md", "---\ntype: Feedback\nresource: 'sim://runs/019a5b30-0000-7000-8000-000000001001/events/run-abababababababababababababababab:1'\n---\nFeedback about an observation."),
+            ("feedback-both.md", "---\ntype: Feedback\nresource: 'sim://runs/019a5b30-0000-7000-8000-000000001001/events/run-abababababababababababababababab:1'\nsources: {resource: 'sim://runs/019a5b30-0000-7000-8000-000000001001/events/run-abababababababababababababababab:1'}\n---\nBoth explicit evidence roles."),
+            ("feedback-run.md", "---\ntype: Feedback\nresource: 'sim://runs/019a5b30-0000-7000-8000-000000001001/evidence'\nsources: {resource: 'artifact://artifacts/019a5b30-0000-7000-8000-000000000001'}\n---\nFeedback about execution evidence with the report as source."),
+            ("feedback-artifact.md", "---\ntype: Feedback\nresource: 'artifact://artifacts/019a5b30-0000-7000-8000-000000000001'\n---\nFeedback about an Artifact."),
+            ("other-event.md", "---\ntype: Finding\nsources: {resource: 'sim://runs/019a5b30-0000-7000-8000-000000001001/events/run-abababababababababababababababab:2'}\n---\nA refused observation."),
+            ("malformed-sim.md", "---\ntype: Finding\nsources: {resource: 'sim://runs/019a5b30-0000-7000-8000-000000001001/evidence/description'}\n---\nA description is not native evidence."),
+        ]);
+        let independent = entries.remove("independent-artifact.md").unwrap();
+        entries.insert("z-independent-artifact.md", independent);
+    }
     if selector[1..] == next_revision() {
         entries.insert(
             "new.md",
@@ -260,6 +288,48 @@ async fn file(
     state
         .reads
         .push((repository.clone(), selector.clone(), path.to_owned()));
+    if repository == C
+        && path == "retained-world/platform.jsonld"
+        && selector[1..] == contributor_revision()
+    {
+        if !state.contributor_granted {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        let body = if state.wrong_contributor_bytes {
+            "changed synthetic world source"
+        } else {
+            world::platform_body()
+        };
+        let response = bytes(
+            &repository,
+            &selector,
+            path,
+            body,
+            format!("/lore/repositories/{repository}/files/{selector}/{path}"),
+            &state,
+        );
+        if state.withdraw_world_contributor_after_read {
+            state.contributor_granted = false;
+        }
+        return response;
+    }
+    if repository == P && path.starts_with("retained-world/") {
+        if !state.root_granted {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        let Some(body) = world::body(&selector[1..], path) else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        let location = if path == "retained-world/scoped-platform.jsonld" {
+            format!(
+                "/lore/repositories/{C}/files/@{}/retained-world/platform.jsonld",
+                contributor_revision()
+            )
+        } else {
+            format!("/lore/repositories/{repository}/files/{selector}/{path}")
+        };
+        return bytes(&repository, &selector, path, body, location, &state);
+    }
     if repository == C {
         if !state.contributor_granted
             || selector[1..] != contributor_revision()
@@ -291,7 +361,7 @@ async fn file(
         return StatusCode::NOT_FOUND.into_response();
     }
     if path == ROOT {
-        let mut entries = corpus(&repository, &selector)
+        let mut entries = corpus(&repository, &selector, state.simulation)
             .iter()
             .map(|(name, bytes)| json!({"name":name,"type":"file","size":bytes.len()}))
             .collect::<Vec<_>>();
@@ -331,7 +401,7 @@ async fn file(
     let Some(name) = path.strip_prefix("knowledge/") else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let content = corpus(&repository, &selector);
+    let content = corpus(&repository, &selector, state.simulation);
     let Some(body) = content.get(name) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -358,6 +428,14 @@ fn contents(answer: &Value, uri: &str) -> Value {
     assert_eq!(result["ttlMs"], 0);
     assert_eq!(result["cacheScope"], "private");
     serde_json::from_str(result["contents"][0]["text"].as_str().unwrap()).unwrap()
+}
+fn check_shape(marker: &Value, graph: &Value, subject: &str) {
+    let marker: veoveo_hub_sdk::ontology::OntologyMarker =
+        serde_json::from_value(marker.clone()).unwrap();
+    let graph: veoveo_hub_sdk::ontology::OntologyDescription =
+        serde_json::from_value(graph.clone()).unwrap();
+    let subject = veoveo_types::ResourceUri::new(subject).unwrap();
+    marker.check_description(&graph, &subject).unwrap();
 }
 fn item<'a>(view: &'a Value, path: &str) -> &'a Value {
     view["concepts"]
@@ -400,6 +478,7 @@ async fn typed_discovery_review_relations_search_and_revocation_use_native_exact
         let record_template=templates["result"]["resourceTemplates"].as_array().unwrap().iter()
             .find(|entry|entry["uriTemplate"]=="ontology://concepts/{repository}/{revision}/{root_key}/{+path}").unwrap();
         assert_eq!(record_template["_meta"]["ai.veoveo/knowledge"]["collection"],"ontology.concepts");
+        let marker=&record_template["_meta"]["ai.veoveo/ontology"];
 
         let app=read(&mesh,"ui://ontology/review").await;
         assert_eq!(app["result"]["contents"][0]["uri"],"ui://ontology/review");
@@ -442,11 +521,14 @@ async fn typed_discovery_review_relations_search_and_revocation_use_native_exact
         assert_eq!(response["result"]["contents"][0]["mimeType"],"application/ld+json");
         let description=contents(&response,&description_uri);
         assert_eq!(description["@id"],derived_uri);
+        check_shape(marker,&description,derived_uri);
         assert_eq!(description["http://www.w3.org/ns/prov#wasDerivedFrom"].as_array().unwrap().len(),2);
         let described=item(current,"asset-description.md")["concept"]["resource"].as_str().unwrap();
         let described_graph=described.replacen("ontology://concepts/","ontology://descriptions/concepts/",1);
         let described_graph=contents(&read(&mesh,&described_graph).await,&described_graph);
         assert!(described_graph.get("http://www.w3.org/ns/prov#wasDerivedFrom").is_none(),"the top-level resource names the subject's asset, it does not derive a claim");
+        assert_eq!(described_graph["http://purl.org/dc/terms/references"][0]["@id"],uri);
+        check_shape(marker,&described_graph,described);
         let edges=mesh.call("ontology","relationships",json!({"filters":{"subject":derived_uri,"direction":"outgoing"},"limit":100})).await;
         assert_eq!(edges["result"]["structuredContent"]["items"].as_array().unwrap().len(),2,"{edges}");
         let app_edges=mesh.call("ontology","relationships",json!({"filters":{"subject":derived_uri,"direction":"both"},"limit":1})).await;
@@ -469,6 +551,12 @@ async fn typed_discovery_review_relations_search_and_revocation_use_native_exact
         let review=mesh.call("ontology","review_bundle",selection.clone()).await;
         let review=&review["result"]["structuredContent"];
         assert!(has(review,"draft.md"));assert!(has(review,"retired.md"));
+        let retired_uri=item(review,"retired.md")["concept"]["resource"].as_str().unwrap();
+        let retired_desc=retired_uri.replacen("ontology://concepts/","ontology://descriptions/concepts/",1);
+        let retired_graph=contents(&read(&mesh,&retired_desc).await,&retired_desc);
+        check_shape(marker,&retired_graph,retired_uri);
+        assert_eq!(retired_graph["http://purl.org/dc/terms/isReplacedBy"][0]["@id"],uri);
+        assert!(retired_graph["http://purl.org/dc/terms/isReplacedBy"][0]["@type"].as_array().unwrap().iter().any(|value|value=="http://www.w3.org/2004/02/skos/core#Concept"));
         let draft_uri=item(review,"draft.md")["concept"]["resource"].as_str().unwrap();
         let draft=contents(&read(&mesh,draft_uri).await,draft_uri);
         assert!(draft["frontmatter"].as_str().unwrap().contains("unknown: [1, 2]"));
@@ -534,6 +622,7 @@ async fn typed_discovery_review_relations_search_and_revocation_use_native_exact
         assert!(!found.to_string().contains("private synthetic title"));
         let description_uri=artifact_uri.replacen("ontology://concepts/","ontology://descriptions/concepts/",1);
         let description=contents(&read(&mesh,&description_uri).await,&description_uri);
+        check_shape(marker,&description,artifact_uri);
         assert_eq!(description["http://www.w3.org/ns/prov#wasDerivedFrom"][0]["@id"],artifact_proof["resource"]);
         let feedback_uri=artifact_uri.replace(&revision(),&next_revision()).replace("artifact.md","feedback.md");
         native.lock().unwrap().reads.clear();
@@ -543,6 +632,7 @@ async fn typed_discovery_review_relations_search_and_revocation_use_native_exact
         assert!(!native.lock().unwrap().reads.iter().any(|(_,_,path)|path.ends_with("unrelated.md")),"historical dependencies do not open unrelated files");
         let feedback_desc=feedback_uri.replacen("ontology://concepts/","ontology://descriptions/concepts/",1);
         let description=contents(&read(&mesh,&feedback_desc).await,&feedback_desc);
+        check_shape(marker,&description,&feedback_uri);
         assert_eq!(description["http://purl.org/dc/terms/references"][0]["@id"],artifact_uri);
         assert!(description.get("http://www.w3.org/ns/prov#wasDerivedFrom").is_none());
         artifact.lock().unwrap().denied=true;
@@ -690,4 +780,493 @@ async fn no_artifact_delegation_does_not_withhold_independent_definitions() {
         owner.lock().unwrap().reads.is_empty(),
         "the ungranted caller never reaches the provider record handler"
     );
+}
+
+struct SimulationFixture {
+    mesh: testing::RunningMesh,
+    native: Shared,
+    owner: Arc<Mutex<simulation::State>>,
+    artifact: Arc<Mutex<artifact::State>>,
+    texts: Arc<Mutex<Vec<String>>>,
+}
+impl SimulationFixture {
+    async fn start(grant_sim: bool) -> Self {
+        veoveo_hub_sdk::tls::install().unwrap();
+        let native = Arc::new(Mutex::new(NativeState {
+            simulation: true,
+            ..NativeState::default()
+        }));
+        let mut mesh = TestMesh::bind().await;
+        let texts = embedding::serve(&mut mesh);
+        let artifact = artifact::serve(&mut mesh);
+        let owner = simulation::serve(&mut mesh);
+        mesh.hub_route(
+            Router::new()
+                .route("/lore/repositories", get(domains))
+                .route("/lore/repositories/{repository}/branches", get(branches))
+                .route(
+                    "/lore/repositories/{repository}/files/{selector}/{*path}",
+                    get(file),
+                )
+                .with_state(native.clone()),
+        );
+        let calls = mesh.register(AUTHORIZATION.clone());
+        let domain = OntologyMcp::new(Hub::new(mesh.base()).unwrap()).unwrap();
+        mesh.serve(
+            testing::for_domain::<OntologyMcp>()
+                .calls(calls)
+                .handler(move || Hosted::new(domain.clone()))
+                .build(),
+        );
+        let mut permissions = vec![
+            OntologyPermission::ConceptsRead.name(),
+            PermissionName::parse("embedding.embeddings.create").unwrap(),
+            veoveo_mcp_artifact::contract::ArtifactPermission::ArtifactsRead.name(),
+        ];
+        if grant_sim {
+            permissions.push(veoveo_mcp_sim::api::SimPermission::RunsRead.name());
+        }
+        let mesh = mesh.granting(permissions).start();
+        Self {
+            mesh,
+            native,
+            owner,
+            artifact,
+            texts,
+        }
+    }
+}
+fn denied(answer: &Value) -> bool {
+    answer["error"].is_object() || answer["result"]["isError"] == true
+}
+fn selection() -> Value {
+    json!({"repository":P,"revision":revision(),"root":ROOT})
+}
+fn concept_uri(path: &str) -> String {
+    format!("ontology://concepts/{P}/{}/a25vd2xlZGdl/{path}", revision())
+}
+async fn simulation_bundle(fixture: &SimulationFixture) -> Value {
+    let uri = format!("ontology://domains/{P}");
+    contents(&read(&fixture.mesh, &uri).await, &uri)["bundle"].clone()
+}
+
+#[tokio::test]
+async fn native_sim_citations_bind_event_identity_and_current_task_access() {
+    tokio::time::timeout(Duration::from_secs(90), async {
+        let fixture = SimulationFixture::start(true).await;
+        let mesh = &fixture.mesh;
+        let owner = &fixture.owner;
+        let bundle = simulation_bundle(&fixture).await;
+        for path in ["measured.md", "measured-child.md", "measurement-only.md", "run-only.md", "feedback-event.md", "feedback-both.md", "feedback-run.md", "feedback-artifact.md", "artifact.md"] {
+            assert!(has(&bundle,path), "{path}");
+        }
+        assert!(!has(&bundle,"other-event.md"));
+        assert!(!has(&bundle,"malformed-sim.md"));
+        assert_eq!(bundle["incomplete"],Value::Null);
+        {
+            let state = owner.lock().unwrap();
+            assert_eq!(state.reads.iter().filter(|read| read.as_str() == simulation::POINT).count(), 1);
+            assert_eq!(state.reads.iter().filter(|read| read.as_str() == "run").count(), 1);
+            assert!(state.reads.iter().any(|read| read == simulation::OTHER_POINT));
+        }
+        let uri = concept_uri("measured.md");
+        let measured = contents(&read(mesh, &uri).await,&uri);
+        let expected_event = json!({"kind":"observation","origin":simulation::RUN,
+            "report":format!("artifact://artifacts/{}",artifact::FIRST),"eventType":simulation::CLASS,
+            "entity":"rover-east","point":simulation::POINT,"tick":7});
+        let expected_run = json!({"kind":"run","run":simulation::RUN,
+            "report":format!("artifact://artifacts/{}",artifact::FIRST)});
+        assert_eq!(measured["sources"][0]["resource"],simulation::EVENT);
+        assert_eq!(measured["sources"][0]["simulation"],expected_event);
+        assert_eq!(measured["sources"][1]["resource"],simulation::EVIDENCE);
+        assert_eq!(measured["sources"][1]["simulation"],expected_run);
+        assert!(measured["sources"][2]["artifact"].is_object());
+        assert!(!measured.to_string().contains("privateFixtureGeneration"));
+        assert!(!measured.to_string().contains("private-fixture/world.jsonld"));
+
+        let listed=mesh.request("ontology","resources/templates/list",json!({})).await;
+        let marker=&listed["result"]["resourceTemplates"].as_array().unwrap().iter()
+            .find(|row|row["uriTemplate"]=="ontology://concepts/{repository}/{revision}/{root_key}/{+path}").unwrap()["_meta"]["ai.veoveo/ontology"];
+        let description = uri.replacen("ontology://concepts/","ontology://descriptions/concepts/",1);
+        let graph = contents(&read(mesh,&description).await,&description);
+        check_shape(marker,&graph,&uri);
+        let sources = graph["http://www.w3.org/ns/prov#wasDerivedFrom"].as_array().unwrap();
+        assert_eq!(sources.len(),3);
+        let entity="http://www.w3.org/ns/prov#Entity";
+        let derives="http://www.w3.org/ns/prov#wasDerivedFrom";
+        let references="http://purl.org/dc/terms/references";
+        let event_types=json!([entity,simulation::CLASS]);
+        assert!(sources.iter().any(|row| row["@id"]==simulation::EVENT && row["@type"]==event_types));
+        assert!(sources.iter().any(|row| row["@id"]==simulation::EVIDENCE && row["@type"]==json!([entity])));
+        let artifact_resource=format!("artifact://artifacts/{}",artifact::FIRST);
+        for (path,subject,types,derived) in [
+            ("feedback-event.md",simulation::EVENT,event_types.clone(),None),
+            ("feedback-both.md",simulation::EVENT,event_types.clone(),Some(simulation::EVENT)),
+            ("feedback-run.md",simulation::EVIDENCE,json!([entity]),Some(artifact_resource.as_str())),
+            ("feedback-artifact.md",artifact_resource.as_str(),json!([entity]),None),
+        ]{
+            let feedback=concept_uri(path);
+            let feedback_desc=feedback.replacen("ontology://concepts/","ontology://descriptions/concepts/",1);
+            let feedback_graph=contents(&read(mesh,&feedback_desc).await,&feedback_desc);
+            check_shape(marker,&feedback_graph,&feedback);
+            assert_eq!(feedback_graph[references].as_array().unwrap().len(),1);
+            assert_eq!(feedback_graph[references][0]["@id"],subject);
+            assert_eq!(feedback_graph[references][0]["@type"],types);
+            let feedback_edges=mesh.call("ontology","relationships",
+                json!({"filters":{"subject":feedback,"direction":"outgoing"},"limit":100})).await;
+            let items=feedback_edges["result"]["structuredContent"]["items"].as_array().unwrap();
+            assert_eq!(items.len(),if derived.is_some(){2}else{1});
+            assert!(items.iter().any(|edge|edge["predicate"]==references&&edge["object"]["@id"]==subject&&edge["object"]["@type"]==types));
+            if let Some(source)=derived{
+                assert_eq!(feedback_graph[derives].as_array().unwrap().len(),1);
+                assert_eq!(feedback_graph[derives][0]["@id"],source);
+                assert!(items.iter().any(|edge|edge["predicate"]==derives&&edge["object"]["@id"]==source));
+            }else{
+                assert!(feedback_graph.get(derives).is_none());
+            }
+        }
+        let edges = mesh.call("ontology","relationships",
+            json!({"filters":{"subject":uri,"direction":"outgoing"},"limit":100})).await;
+        let items=edges["result"]["structuredContent"]["items"].as_array().unwrap();
+        assert_eq!(items.len(),3);
+        assert!(items.iter().any(|edge|edge["predicate"]==derives&&edge["object"]["@id"]==simulation::EVENT&&edge["object"]["@type"]==event_types));
+        // The native class can already be PROV Entity. Preserve a single
+        // explicit type in that case while satisfying the same declared shape.
+        owner.lock().unwrap().event_class=Some(entity.into());
+        let only=concept_uri("measurement-only.md");
+        let only_desc=only.replacen("ontology://concepts/","ontology://descriptions/concepts/",1);
+        let only_graph=contents(&read(mesh,&only_desc).await,&only_desc);
+        check_shape(marker,&only_graph,&only);
+        assert_eq!(only_graph[derives][0]["@type"],json!([entity]));
+        owner.lock().unwrap().event_class=None;
+
+        let proposal = json!({"base":selection(),"branch":{"kind":"publisher_current"},
+            "path":"new-measurement.md","change":"create","kind":"Finding","title":"Measured proposal",
+            "body":"Interpretation requiring this native observation.","sources":[{"resource":simulation::EVENT}]});
+        let preview = mesh.call("ontology","prepare_concept",proposal.clone()).await;
+        assert!(!denied(&preview),"{preview}");
+        assert_eq!(preview["result"]["structuredContent"]["sources"][0]["simulation"],expected_event);
+        let comparison = json!({"base":selection(),"proposedRevision":next_revision(),"path":"measured.md"});
+        let compared = mesh.call("ontology","compare_concept",comparison.clone()).await;
+        assert_eq!(compared["result"]["structuredContent"]["after"]["sources"][0]["simulation"],expected_event);
+
+        owner.lock().unwrap().denied_event = true;
+        let hidden = simulation_bundle(&fixture).await;
+        for path in ["measured.md","measured-child.md","measurement-only.md","feedback-event.md","feedback-both.md"] {
+            assert!(!has(&hidden,path),"{path}");
+            let description=concept_uri(path).replacen("ontology://concepts/","ontology://descriptions/concepts/",1);
+            assert!(read(mesh,&description).await["error"].is_object());
+        }
+        assert!(has(&hidden,"run-only.md"));
+        assert!(has(&hidden,"feedback-run.md"));
+        assert!(has(&hidden,"feedback-artifact.md"));
+        assert!(has(&hidden,"artifact.md"),"separate Artifact access persists");
+        assert_eq!(hidden["incomplete"],Value::Null);
+        for withheld in [&uri, &description, &concept_uri("measured.md").replacen("ontology://concepts/","ontology://sources/",1)] {
+            assert!(read(mesh,withheld).await["error"].is_object());
+        }
+        assert!(denied(&mesh.call("ontology","relationships",
+            json!({"filters":{"subject":uri,"direction":"both"},"limit":100})).await));
+        assert!(denied(&mesh.call("ontology","prepare_concept",proposal.clone()).await));
+        assert!(denied(&mesh.call("ontology","compare_concept",comparison.clone()).await));
+        fixture.texts.lock().unwrap().clear();
+        let query = json!({"parts":[{"type":"text","text":"Measured finding"}],"limit":20});
+        let scoped = mesh.call("ontology","search_domain",json!({"selection":selection(),"query":query})).await;
+        let hits = scoped["result"]["structuredContent"]["hits"].as_array().unwrap();
+        assert!(hits.iter().all(|hit|hit["uri"]!=uri));
+        let global = mesh.call("ontology","search_knowledge",query).await;
+        assert!(global["result"]["structuredContent"]["hits"].as_array().unwrap().iter().all(|hit|hit["uri"]!=uri));
+        assert!(!fixture.texts.lock().unwrap().iter().any(|text|text.contains("Authored interpretation of the selected history.")));
+
+        {
+            let mut state = owner.lock().unwrap();
+            state.denied_event = false;
+            state.denied_run = true;
+        }
+        let hidden = simulation_bundle(&fixture).await;
+        assert!(has(&hidden,"measurement-only.md"));
+        assert!(has(&hidden,"artifact.md"));
+        assert!(!has(&hidden,"measured.md") && !has(&hidden,"run-only.md") && !has(&hidden,"feedback-run.md"));
+        assert!(has(&hidden,"feedback-artifact.md"));
+        assert!(read(mesh,&concept_uri("feedback-run.md").replacen("ontology://concepts/","ontology://descriptions/concepts/",1)).await["error"].is_object());
+        {
+            let mut state = owner.lock().unwrap();
+            state.denied_run = false;
+            state.displaced_event = true;
+        }
+        assert!(read(mesh,&uri).await["error"].is_object());
+        {
+            let mut state = owner.lock().unwrap();
+            state.displaced_event = false;
+            state.displaced_run = true;
+        }
+        assert!(read(mesh,&uri).await["error"].is_object());
+        {
+            let mut state = owner.lock().unwrap();
+            state.displaced_run = false;
+            state.reads.clear();
+            state.change_after_first = true;
+        }
+        assert!(denied(&mesh.call("ontology","prepare_concept",proposal).await),"changed native receipt must fence preview");
+        owner.lock().unwrap().reads.clear();
+        assert!(denied(&mesh.call("ontology","compare_concept",comparison).await),"changed native receipt must fence comparison");
+        owner.lock().unwrap().reads.clear();
+        assert!(denied(&mesh.call("ontology","search_domain",json!({"selection":selection(),"query":{"parts":[{"type":"text","text":"Measured finding"}],"limit":20}})).await),"changed native receipt must fence ranking");
+        owner.lock().unwrap().change_after_first = false;
+        assert_eq!(contents(&read(mesh,&uri).await,&uri),measured);
+        fixture.artifact.lock().unwrap().denied=true;
+        let artifact_feedback=concept_uri("feedback-artifact.md");
+        assert!(read(mesh,&artifact_feedback).await["error"].is_object());
+        assert!(read(mesh,&artifact_feedback.replacen("ontology://concepts/","ontology://descriptions/concepts/",1)).await["error"].is_object());
+        assert!(denied(&mesh.call("ontology","relationships",json!({"filters":{"subject":artifact_feedback,"direction":"outgoing"},"limit":100})).await));
+        assert!(has(&simulation_bundle(&fixture).await,"term.md"));
+    }).await.expect("bounded synthetic native evidence fixture");
+}
+
+#[tokio::test]
+async fn missing_sim_delegation_leaves_independent_artifact_and_lore_sources() {
+    let fixture = SimulationFixture::start(false).await;
+    let bundle = simulation_bundle(&fixture).await;
+    assert!(has(&bundle, "term.md"));
+    assert!(has(&bundle, "artifact.md"));
+    assert!(has(&bundle, "z-independent-artifact.md"));
+    for path in [
+        "measured.md",
+        "measurement-only.md",
+        "measured-child.md",
+        "run-only.md",
+        "feedback-event.md",
+        "feedback-both.md",
+        "feedback-run.md",
+    ] {
+        assert!(!has(&bundle, path), "{path}");
+    }
+    fixture.owner.lock().unwrap().world_records = world::records();
+    assert!(read(&fixture.mesh, &world_uri(world::A)).await["error"].is_object());
+    assert!(fixture.owner.lock().unwrap().reads.is_empty());
+    assert!(read(&fixture.mesh, &concept_uri("measured.md")).await["error"].is_object());
+}
+
+#[tokio::test]
+async fn a_stalled_sim_owner_cannot_spend_the_artifact_read_allowance() {
+    tokio::time::timeout(Duration::from_secs(25), async {
+        let fixture = SimulationFixture::start(true).await;
+        fixture.owner.lock().unwrap().event_delay = Duration::from_millis(10500);
+        let clock = std::time::Instant::now();
+        let bundle = simulation_bundle(&fixture).await;
+        assert_eq!(bundle["incomplete"], true);
+        assert!(has(&bundle, "term.md") && has(&bundle, "artifact.md"));
+        assert!(has(&bundle, "z-independent-artifact.md"));
+        assert!(!has(&bundle, "measured.md") && !has(&bundle, "measurement-only.md"));
+        assert_eq!(
+            fixture.artifact.lock().unwrap().reads.as_slice(),
+            [artifact::FIRST, artifact::SECOND]
+        );
+        assert_eq!(
+            fixture.owner.lock().unwrap().reads.as_slice(),
+            [simulation::POINT]
+        );
+        println!(
+            "synthetic independent provider allowance elapsedMs={}",
+            clock.elapsed().as_millis()
+        );
+    })
+    .await
+    .expect("bounded synthetic stalled Sim fixture");
+}
+
+fn world_uri(run: &str) -> String {
+    format!("ontology://worlds/{run}")
+}
+fn world_query(record: &Value, selector: Value, scope: Option<&str>) -> Value {
+    let mut request =
+        json!({"domain":record["domain"],"revision":record["revision"],"selector":selector});
+    if let Some(scope) = scope {
+        request["scope"] = json!(scope);
+    }
+    request
+}
+fn row_id<'a>(record: &'a Value, kind: &str, id: &str) -> &'a Value {
+    record[kind]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == id)
+        .unwrap()
+}
+
+#[tokio::test]
+async fn retained_world_reopens_six_scopes_and_resolves_only_explicit_revision() {
+    tokio::time::timeout(Duration::from_secs(120), async {
+        let fixture=SimulationFixture::start(true).await;
+        let mesh=&fixture.mesh;
+        fixture.owner.lock().unwrap().world_records=world::records();
+        let uri=world_uri(world::A);
+        let answer=read(mesh,&uri).await;
+        let a=contents(&answer,&uri);
+        assert_eq!(a["run"],world::A);
+        assert_eq!(a["resource"],uri);
+        assert_eq!(a["evidence"],simulation::EVIDENCE);
+        assert_eq!(a["revision"],artifact::FIRST);
+        assert_eq!(a["root"],world::ROOT);
+        assert_eq!(a["eventType"],simulation::CLASS);
+        assert_eq!(a["scopes"].as_array().unwrap().len(),6);
+        assert_eq!(a["scopes"].as_array().unwrap().last().unwrap()["scope"],world::ROOT);
+        let platform=a["scopes"].as_array().unwrap().iter().find(|scope|scope["scope"]==world::PLATFORM_SCOPE).unwrap();
+        assert_eq!(platform["source"]["logical"]["repository"],P);
+        assert_eq!(platform["source"]["contributor"]["repository"],C);
+        assert_eq!(platform["source"]["contributor"]["revision"],contributor_revision());
+        let golden=row_id(&a,"classes",world::GOLDEN);
+        assert_eq!(golden["scope"],world::ROOT);
+        assert_eq!(golden["parents"],json!([format!("{}/TrialCargo",world::EXPERIMENT_SCOPE)]));
+        let manifest=format!("{}/manifest",world::ROOT);
+        assert_eq!(row_id(&a,"entities",&manifest)["types"],json!([world::GOLDEN]));
+        assert_eq!(a["instances"].as_array().unwrap().len(),2);
+        for instance in [world::EAST,world::WEST]{
+            assert_eq!(row_id(&a,"instances",instance)["entity"],manifest);
+        }
+        let relation=row_id(&a,"relationships",world::ASSIGNED);
+        assert_eq!(relation["keys"],json!([["subject"]]));
+        assert_eq!(relation["roles"].as_array().unwrap().len(),2);
+        let facts=a["facts"].as_array().unwrap();
+        assert_eq!(facts.len(),2);
+        for (instance,rover) in [(world::EAST,"rover-east"),(world::WEST,"rover-west")]{
+            let expected=[
+                json!({"role":"object","participants":[{"kind":"entity","id":format!("{}/{rover}",world::WAREHOUSE_SCOPE)}]}),
+                json!({"role":"subject","participants":[{"kind":"instance","id":instance}]})
+            ];
+            let fact=facts.iter().find(|fact|fact["assignments"]==json!(expected)).unwrap();
+            assert_eq!(fact["scope"],world::ROOT);
+            assert_eq!(fact["relationship"],world::ASSIGNED);
+            let bytes=serde_json::to_vec(&[world::ROOT,instance,world::ASSIGNED,&format!("{}/{rover}",world::WAREHOUSE_SCOPE)]).unwrap();
+            use sha2::{Digest as _,Sha384};
+            assert_eq!(fact["id"],veoveo_types::Sha384Digest::from_bytes(Sha384::digest(bytes).into()).to_string());
+        }
+        assert_ne!(facts[0]["id"],facts[1]["id"]);
+        assert_eq!(fixture.native.lock().unwrap().reads.iter().filter(|(_,_,path)|path.starts_with("retained-world/")).count(),14,"two complete six-file phases and direct contributor checks");
+        assert_eq!(fixture.owner.lock().unwrap().reads.as_slice(),["run","run"]);
+        // Native source and response identities are checked against current grants.
+        let description=format!("ontology://descriptions/worlds/{}",world::A);
+        let response=read(mesh,&description).await;
+        assert_eq!(response["result"]["_meta"]["ai.veoveo/ontology"],json!({"revision":1}));
+        let graph=contents(&response,&description);
+        assert_eq!(graph["@id"],uri);
+        assert_eq!(graph["@type"],json!(["http://www.w3.org/ns/prov#Entity"]));
+        assert_eq!(graph["http://www.w3.org/ns/prov#wasDerivedFrom"][0]["@id"],simulation::EVIDENCE);
+        let listed=mesh.request("ontology","resources/templates/list",json!({})).await;
+        let template=listed["result"]["resourceTemplates"].as_array().unwrap().iter().find(|row|row["uriTemplate"]=="ontology://worlds/{run}").unwrap();
+        assert!(template["_meta"]["ai.veoveo/ontology"].is_object());
+        check_shape(&template["_meta"]["ai.veoveo/ontology"],&graph,&uri);
+        let exact=mesh.call("ontology","resolve_concept",world_query(&a,json!({"kind":"term","term":world::GOLDEN}),Some(world::ROOT))).await;
+        let concept=&exact["result"]["structuredContent"]["concept"];
+        assert_eq!(concept["term"],world::GOLDEN);
+        assert_eq!(concept["resource"],uri);
+        assert_eq!(concept["scope"],world::ROOT);
+        assert_eq!(concept["revision"],artifact::FIRST);
+        let ambiguity=mesh.call("ontology","resolve_concept",world_query(&a,json!({"kind":"label","label":"Cargo"}),None)).await;
+        assert_eq!(ambiguity["result"]["structuredContent"]["status"],"ambiguous");
+        assert_eq!(ambiguity["result"]["structuredContent"]["choices"].as_array().unwrap().len(),2);
+        let project=mesh.call("ontology","resolve_concept",world_query(&a,json!({"kind":"label","label":"Cargo"}),Some(world::PROJECT_SCOPE))).await;
+        assert_eq!(project["result"]["structuredContent"]["concept"]["term"],format!("{}/ProjectCargo",world::PROJECT_SCOPE));
+        let entity=mesh.call("ontology","resolve_concept",world_query(&a,json!({"kind":"label","label":"GoldenCargoManifest"}),None)).await;
+        assert_eq!(entity["result"]["structuredContent"]["status"],"missing");
+
+        fixture.native.lock().unwrap().reads.clear();
+        fixture.owner.lock().unwrap().reads.clear();
+        let absent_revision=mesh.call("ontology","resolve_concept",json!({"domain":a["domain"],"selector":{"kind":"label","label":"GoldenCargo"}})).await;
+        assert_eq!(absent_revision["result"]["structuredContent"]["status"],"missing");
+        assert!(fixture.owner.lock().unwrap().reads.is_empty());
+        let ordinary=mesh.call("ontology","resolve_concept",json!({"selector":{"kind":"label","label":"GoldenCargo"}})).await;
+        assert_eq!(ordinary["result"]["structuredContent"]["status"],"missing");
+        assert!(!fixture.native.lock().unwrap().reads.iter().any(|(_,_,path)|path.starts_with("retained-world/")));
+        let page=contents(&read(mesh,"ontology://domains?limit=50").await,"ontology://domains?limit=50");
+        assert!(page["items"].as_array().unwrap().iter().all(|row|row["domain"]!=a["domain"]));
+
+        let b_uri=world_uri(world::B);
+        let b=contents(&read(mesh,&b_uri).await,&b_uri);
+        assert_ne!(a["domain"],b["domain"]);
+        assert_ne!(a["revision"],b["revision"]);
+        assert_eq!(a["definition"],b["definition"]);
+        assert_ne!(a["interpretation"],b["interpretation"]);
+        assert_eq!(a["facts"],b["facts"]);
+        let trial=format!("{}/TrialCargo",world::EXPERIMENT_SCOPE);
+        assert_eq!(row_id(&a,"classes",&trial)["parents"],json!([format!("{}/ProjectCargo",world::PROJECT_SCOPE)]));
+        assert_eq!(row_id(&b,"classes",&trial)["parents"],json!([format!("{}/Payload",world::PLATFORM_SCOPE)]));
+        let mut wrong_revision=world_query(&a,json!({"kind":"label","label":"GoldenCargo"}),None);
+        wrong_revision["revision"]=b["revision"].clone();
+        fixture.native.lock().unwrap().reads.clear();
+        let wrong=mesh.call("ontology","resolve_concept",wrong_revision).await;
+        assert_eq!(wrong["result"]["structuredContent"]["status"],"missing");
+        assert!(!fixture.native.lock().unwrap().reads.iter().any(|(_,_,path)|path.starts_with("retained-world/")));
+        let foreign=mesh.call("ontology","resolve_concept",json!({
+            "domain":format!("https://other.invalid/ontology/vocab/worlds/{}",world::A),
+            "revision":a["revision"],"selector":{"kind":"label","label":"GoldenCargo"}
+        })).await;
+        assert_eq!(foreign["result"]["structuredContent"]["status"],"missing");
+        assert_eq!(contents(&read(mesh,&uri).await,&uri),a);
+
+        assert!(read(mesh,&world_uri(world::CONFLICT)).await["error"].is_object(),"conflicting functional role key");
+        let mixed_uri=world_uri(world::MIXED_RUN);
+        let mixed=contents(&read(mesh,&mixed_uri).await,&mixed_uri);
+        assert_eq!(row_id(&mixed,"classes",world::OTHER_CARGO)["label"],"Cargo");
+        let mixed_label=mesh.call("ontology","resolve_concept",world_query(&mixed,json!({"kind":"label","label":"Cargo"}),None)).await;
+        assert!(denied(&mixed_label),"a matching non-SDK IRI cannot disappear from ambiguity");
+        assert!(mixed_label.to_string().contains("outside the SDK vocabulary IRI profile"),"{mixed_label}");
+        let representable=mesh.call("ontology","resolve_concept",world_query(&mixed,json!({"kind":"label","label":"Cargo"}),Some(world::PROJECT_SCOPE))).await;
+        assert_eq!(representable["result"]["structuredContent"]["status"],"exact");
+
+        fixture.native.lock().unwrap().contributor_granted=false;
+        assert!(read(mesh,&uri).await["error"].is_object());
+        assert!(read(mesh,&description).await["error"].is_object());
+        assert!(denied(&mesh.call("ontology","resolve_concept",world_query(&a,json!({"kind":"term","term":world::GOLDEN}),None)).await));
+        assert!(read(mesh,&concept_uri("term.md")).await["result"].is_object(),"ordinary definition stays usable");
+        {
+            let mut native=fixture.native.lock().unwrap();
+            native.contributor_granted=true;
+            native.withdraw_world_contributor_after_read=true;
+        }
+        assert!(read(mesh,&uri).await["error"].is_object(),"withdrawal between the two reads must fence result");
+        {
+            let mut native=fixture.native.lock().unwrap();
+            native.withdraw_world_contributor_after_read=false;
+            native.contributor_granted=true;
+            native.wrong_contributor_bytes=true;
+        }
+        assert!(read(mesh,&uri).await["error"].is_object(),"contributor bytes must agree");
+        fixture.native.lock().unwrap().wrong_contributor_bytes=false;
+        {
+            let mut owner=fixture.owner.lock().unwrap();
+            owner.reads.clear();
+            owner.change_world_after_first=true;
+        }
+        assert!(read(mesh,&uri).await["error"].is_object(),"changed native proof must fence the world");
+        {
+            let mut owner=fixture.owner.lock().unwrap();
+            owner.change_world_after_first=false;
+            owner.denied_run=true;
+        }
+        fixture.native.lock().unwrap().reads.clear();
+        assert!(read(mesh,&uri).await["error"].is_object());
+        assert!(!fixture.native.lock().unwrap().reads.iter().any(|(_,_,path)|path.starts_with("retained-world/")));
+        {
+            let mut owner=fixture.owner.lock().unwrap();
+            owner.denied_run=false;
+            owner.displaced_run=true;
+        }
+        assert!(read(mesh,&uri).await["error"].is_object());
+        {
+            let mut owner=fixture.owner.lock().unwrap();
+            owner.displaced_run=false;
+            owner.world_records.get_mut(world::A).unwrap().inputs.world.remove(world::PLATFORM_SCOPE);
+        }
+        assert!(read(mesh,&uri).await["error"].is_object(),"missing imported pin");
+        {
+            let mut owner=fixture.owner.lock().unwrap();
+            owner.world_records=world::records();
+            owner.world_records.get_mut(world::A).unwrap().inputs.world.insert(world::ORPHAN_SCOPE.into(),world::orphan());
+        }
+        assert!(read(mesh,&uri).await["error"].is_object(),"extra disconnected scope");
+        fixture.owner.lock().unwrap().world_records=world::records();
+        assert_eq!(contents(&read(mesh,&uri).await,&uri),a);
+    }).await.expect("bounded synthetic retained world fixture");
 }

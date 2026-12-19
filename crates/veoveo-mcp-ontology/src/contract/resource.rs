@@ -3,7 +3,7 @@ use super::{BundleRoot, BundleSelection, RelativePath, RepositoryId, Revision};
 use std::borrow::Cow;
 use veoveo_types::{
     ResourceFieldCodec, ResourceProfile, ResourceProfileSpec, ResourceRouteError,
-    ResourceTailCodec, Vocabulary,
+    ResourceTailCodec, TaskId, Vocabulary,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -61,6 +61,10 @@ pub enum OntologyResource {
         #[resource(tail,codec=Tail)]
         path: RelativePath,
     },
+    #[resource(template = "ontology://worlds/{run}")]
+    World(#[resource(variable="run",codec=Field)] TaskId),
+    #[resource(template = "ontology://descriptions/worlds/{run}")]
+    WorldDescription(#[resource(variable="run",codec=Field)] TaskId),
     #[resource(template = "ontology://sources/{repository}/{revision}/{root_key}/{+path}")]
     Source {
         #[resource(codec=Field)]
@@ -132,6 +136,19 @@ impl ResourceFieldCodec<Revision> for Field {
     }
     fn text(value: &Revision) -> Cow<'_, str> {
         value.as_str().into()
+    }
+}
+impl ResourceFieldCodec<TaskId> for Field {
+    type Error = AddressError;
+    fn parse(value: &str) -> Result<TaskId, Self::Error> {
+        let task = TaskId::parse(value).map_err(|_| AddressError)?;
+        if task.to_string() != value {
+            return Err(AddressError);
+        }
+        Ok(task)
+    }
+    fn text(value: &TaskId) -> Cow<'_, str> {
+        Cow::Owned(value.to_string())
     }
 }
 struct Root;
