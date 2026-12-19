@@ -1,0 +1,454 @@
+# Ontology
+
+Ontology is a hosted Factory server and a domain review App. A person can
+find a definition, see the revision it came from, compare it with a proposal
+and check the evidence for a claim. Lore owns the source, history, authorship
+and publication rights. A native record owner decides what happened. An
+editor decides what it means and how narrowly to state the finding.
+
+This service has no copy of the organization's records, no graph database
+and no authority to run a computation. Use the
+[Hub SDK](https://github.com/VeoveoAI/veoveo-hub-sdk/blob/main/crates/veoveo-hub-sdk/DESIGN.md)
+for registration, MCP contracts, permissions, calls on the person's behalf,
+document resources and the embedded App. The slug and URI scheme are
+`ontology`. Its MCP endpoint is `/ontology/mcp`, port 8812.
+
+## Skills
+
+The server advertises the [domain review skill](skills/review-domains/SKILL.md)
+at `skill://ontology/review-domains/SKILL.md`. Its guidance follows the
+advertised contracts. Begin by listing the publishers the caller can
+reach. A discovery result gives the client a choice of sources. The
+reader still needs each source's current permission.
+
+Help a person select a domain, distinguish current definitions from
+drafts, compare a proposal and prepare a cited change. Let Lore supply
+the identity and history. Leave scope, interpretation, limitations and
+the decision to publish to the contributor and reviewer. Keep the
+steps for preparing a file separate from a push to a chosen branch.
+
+## Factory
+
+The [runtime recipe](../../openshell/image/Dockerfile) supplies the
+compiler. The [start script](../../openshell/run) builds the checked-out
+revision against its lock file. The only service state it needs is the
+SDK's native registration key directory. The service has no domain
+database or persistent checkout of the publisher's files.
+
+The hosted service declares `ontology.concepts.read`. It reaches Lore
+through the Hub as the reader. When a request needs Embedding or
+Artifact, use the corresponding typed client and declare only the
+delegated operation the server uses. Discovery requires neither a
+catalog entry configured by hand nor a change to another server's App.
+Watching a source branch deploys the software. Only a publisher's
+explicit metadata choice makes a body of knowledge discoverable.
+
+## Finding a domain
+
+A Lore publisher sets the text metadata key `veoveo.ontology` to `true`
+and keeps an [OKF 0.3 bundle](https://github.com/open-knowledge-format/open-knowledge-format/blob/dfef2d1572aba0f9a1b7d305f6cf02836b62cce1/SPEC.md)
+under `knowledge/` on its default branch. The repository ID identifies the
+domain. Use the Hub's [exact text metadata filter](https://github.com/VeoveoAI/veoveo-hub/blob/main/crates/veoveo-hub/DESIGN.md#exact-text-repository-metadata-discovery)
+under the current caller. Check the echoed predicate. Use the actual
+default branch and pin its tip before reading any file. A caller can
+also request a specific readable repository, revision and bundle path to
+review an unpublished proposal or reproduce a historical interpretation.
+Reading such a source does not add it to current discovery.
+
+Use stock `lore repository metadata set veoveo.ontology true` in
+the publisher's checkout after the reviewed content has been pushed.
+Read back the exact text key with `lore repository metadata get
+veoveo.ontology`. This is a repository operation. Changing a branch
+file alone cannot opt the repository into discovery. Clearing that key
+removes it from current domain listings. Neither the key nor its removal
+changes who can review an existing revision.
+
+List the readable domains first. Load one selected domain per request,
+with bounded reads of its own files. A problem in one domain cannot hold
+up the other domains. The App shows unavailable or incomplete sections
+and lets a person continue in another domain. Check the requested tip at
+the end of a current read. If it changed, discard the mix and refresh.
+An exact historical read stays at its selected revision.
+
+The logical identity of a concept is its publisher, bundle root and OKF
+path. Its version includes the immutable Lore revision. A citation records
+the contributing repository, revision, path and digest of each source.
+Preserve both identities when a path crosses a Lore link. Confirm native
+revision and content location on every read. Never follow an arbitrary
+network URL, load code, resolve an unpinned dependency or treat a label
+as an identifier. Bound depth, fan-out, bytes, file count and time before
+constructing a response. The first read profile admits 128 directories,
+512 files, 16 relative path components, 512 UTF-8 bytes per path,
+256 KiB per file and 16 MiB of source bytes per bundle. Use a total
+60-second request deadline for a bundle and fail if it cannot be
+established within those bounds. Only authorized files from the pinned
+logical tree can contribute. Check each listing echoes the logical
+repository, revision selector and path, and check the native immutable
+contributor on the individual file. Reject ambiguous paths and cyclic
+derivations. The first review slice verifies bundle-local sources and
+keeps external citations authored. Unsupported native evidence is
+unavailable until a typed native owner adapter can establish it.
+
+## Meaning and evidence
+
+Use OKF's `type`, `title`, `description`, `resource`, `tags`, `sources`,
+`generated`, `verified`, `status`, `stale_after` and `superseded_by` with
+their upstream meanings. Preserve extension fields on review. Keep prose
+and citations in Markdown. An index is a reading guide. Verify an entry
+against its actual file and source grants before revealing even its title.
+The formal definitions and measures remain in the publisher's Apache Ossie
+model. The provider that advertises a matching metric runtime resolves the
+definition and checks native evidence. Ontology never evaluates a model
+expression or a program found in a bundle.
+
+Identify concepts from the actual files in a bounded bundle. A Markdown
+file with only a nonempty OKF type qualifies. Skip hidden paths, reserved
+`index.md` and `log.md` files at any level, and Markdown without a type.
+Treat other assets as possible evidence. Resolve a leading slash from
+the bundle root and other relative paths from the containing directory.
+Respect case and URI escaping, reject ambiguous or escaping paths, and
+never read through a link outside the admitted bundle. Preserve unknown
+types, unknown keys at every level and unedited frontmatter when preparing
+a change. An empty string, empty list or null is absent. Accept singleton
+values for list fields, including a single mapping for a verification or
+source and a single tag containing a comma. Ignore an incomplete optional
+entry with a warning. It supplies no verified evidence.
+
+Absent status means stable in OKF. A draft, a deprecated entry or an
+unknown status stays out of current-definition results. Keep such entries
+available for explicit review. Show a malformed freshness date as unknown.
+At or after a valid `stale_after`, mark the entry for review. Never infer
+that a stale claim is false. Follow a replacement only from a deprecated
+entry, preserving both revisioned identities and detecting cycles.
+
+Accept an RFC 3339 instant or a calendar date at midnight UTC in both
+quoted and YAML timestamp forms. Only a verification at or after the last
+meaningful generation is current. With no generation use all valid events.
+An unreadable generation time cannot establish current review. Show the
+OKF trust tier as declared by the document. A current `human:` verifier
+implies human review, other current actors imply machine confirmation,
+and no current event leaves the concept unverified. Keep the original
+verification history across edits. Stamp meaningful changes with the
+new generation time and the actual producer. Never manufacture a human
+review from a push, a sign-in or an agent acting for a person.
+
+| Material | What a reader can establish |
+|---|---|
+| Modeled concept | A publisher defined a term at a particular scope and revision. |
+| Observation | Its owner can currently establish the native record and provenance. A document that cites it remains a document. |
+| Hypothesis or finding | An author made an inference with a stated scope, uncertainty and supporting or contrary evidence. |
+| Feedback | A reader reported a problem or proposed a correction for a particular revision. It remains attributable to that source. |
+
+Require a learned claim or correction to name its supporting material
+using OKF sources. Resolve bundle-relative sources at the pinned root.
+Resolve a native resource only through its declared owner's typed read,
+as the caller. Treat ordinary external citations as authored references.
+They cannot satisfy a requirement for verified native evidence. Distinguish
+stale, superseded, incomplete and conflicting material. Keep independent
+claims visible together with their authorized citations. Neither a vote
+nor a self-asserted review proves an observation.
+
+An OKF source may describe a population. Retain this text without using
+it as a locator. Separate these statements and external references from
+evidence independently read under current authority. Resolve internal
+paths using the bundle's path rules. Never depend on a label, an index
+excerpt or a search result to identify an underlying fact. A broken
+ordinary Markdown link is allowed. It supplies no verified edge. A
+missing dependency of a derived result withholds that result.
+
+## Public vocabulary and native addresses
+
+Qualify domain, scope and term IRIs using the trusted installation
+authority, immutable repository identity and escaped path components.
+Keep a concept's term stable across revisions of that path. Select
+an exact version by revision. The versioned `ontology` resource URI
+is the address to read. A current domain is
+`ontology://domains/{repository}`. The record and its paired description
+are `ontology://concepts/{repository}/{revision}/{root_key}/{+path}`
+and `ontology://descriptions/concepts/{repository}/{revision}/{root_key}/{+path}`.
+The root key is the canonical unpadded RFC 4648 base64url of the exact
+UTF-8 root path, with `_` for the empty root. This preserves the boundary
+between a potentially nested root and the terminal concept path.
+Typed review selectors and records expose the original root and path.
+Use the trusted Hub origin and the same root key to distinguish the
+domain, bundle scope and term IRIs. IRIs are names and require no HTTP requests.
+The optional OKF `resource` identifies the described asset. It cannot
+replace the identity of the definition or grant access to the asset.
+Check that asset under the reader's authority when it is a protected
+reference. Only `sources` can establish derivation. Describing an asset
+does not by itself say that the document was derived from that asset.
+
+Describe the versioned concept as a [SKOS concept](https://www.w3.org/TR/skos-reference/)
+and a [provenance entity](https://www.w3.org/TR/prov-o/). Its declared
+SHACL shape targets `skos:Concept`. An ordinary link to a readable
+concept yields `dcterms:references`. A verified derivation from an
+entity uses `prov:wasDerivedFrom`. A readable replacement uses
+`dcterms:isReplacedBy`. Emit only statements justified by the selected
+source and current reads. Keep native evidence in the owner's vocabulary.
+Use the same statements for relationship paging and JSON-LD. Text
+matching, shared tags and Markdown links do not imply a hierarchy,
+equivalence, causal relationship or successful computation.
+
+Run-local definitions belong to the run's pinned composition. They
+remain available there under the run's grants. They enter domain
+discovery only through independent publication by the publisher.
+
+## Reading and searching
+
+Use standard MCP tools for domain listing, scoped concept resolution and
+relationship paging. Use the SDK's `ai.veoveo/ontology` pairs for reading
+each native concept and its JSON-LD description, and `ai.veoveo/knowledge`
+for search. Resolve by path or qualified term exactly. A label match may
+return several choices. Never pick a scope by search rank. Keep the
+permitted terms, relationship direction, revision and citations together.
+Give clients the exact native address of the selected resource.
+
+The standard `search_knowledge` tool ranks the complete, permitted
+`ontology.concepts` collection from current publishers within the SDK's
+bounded snapshot contract. When a current snapshot is too large or cannot
+be established, report that the search is incomplete and direct the
+reader to select a domain. Never return the first few publishers as a
+complete result. Discovery, opening a domain and exact reads are separate
+operations. None waits for a collection search or requests embeddings.
+
+The App can search one selected bundle through a native tool. Take the
+repository, exact revision and root used for review, together with the
+SDK's `KnowledgeQuery`. Use the same type selection, document builder,
+ranking and hit format as the standard search. Read only the selected
+domain and its required dependencies. Preserve the selected revision on
+every hit and recheck its sources. The current-domain view requests
+current definitions only and verifies that the selected pin still names the
+current publisher tip before and after ranking. Exact review permits all
+statuses. The current-domain resolver omits the explicit revision and checks
+that results still belong to the displayed bundle. A draft or historical version can
+appear in an explicit review without becoming a current definition.
+Choosing a domain after ranking a global top twenty would lose valid
+matches, so select the source before ranking.
+
+The read policy is `ontology.concepts.read` plus the caller's current
+access to all necessary sources. Enforce it before search, type filtering,
+ranking, counting, building previews, resolving references or exporting.
+Validate each dependency before exposing a derived statement, including
+when reopening an old link or comparing two revisions. Withhold a claim
+that needs an unreadable dependency, including its title, snippets, links
+and counts. Omit an independent optional edge if its participant is no
+longer readable. A missing or denied subject reads as unavailable. Do not
+disclose the identity of a withheld source in diagnostics. Return private
+answers with zero cache lifetime. Store no raw evidence or search material
+in a shared cache or process log.
+
+A source receipt is part of the same review. Expose it only for an
+admitted concept or a checked supporting file of an admitted concept.
+Apply this rule when a caller opens a saved receipt URI or uses it as a
+relationship subject. A bare path that Lore could read does not establish
+that it is evidence for a visible concept.
+
+### Evidence from a reviewed concept
+
+A response to a prior claim identifies the exact concept that was
+reviewed, even after the publisher has edited the path. Take a structured
+selection of repository, revision, root and path. Resolve it as the
+reader. Generate the canonical versioned concept URI from that selection.
+When feedback describes the selected record, it can be the top-level
+`resource` of the feedback. When a correction or conclusion derives from
+that revision, include it in `sources` with a stable citation ID. Keep
+the original subject of an amended document. Use `dcterms:references`
+for the subject of feedback and `prov:wasDerivedFrom` for a checked
+source, following [OKF provenance](https://github.com/open-knowledge-format/open-knowledge-format/blob/dfef2d1572aba0f9a1b7d305f6cf02836b62cce1/SPEC.md#51-provenance-sources).
+
+For an exact native citation, require the canonical address to parse
+and serialize identically in the service's typed concept route.
+Resolve it in process with the original reader and installation.
+Read only its required dependencies. A directory listing may be
+necessary to disambiguate paths. An unrelated document in the older
+revision need not be downloaded or evaluated. A file digest on its own cannot
+establish the reader's continuing right to see the claim. Check its
+actual contributing source and the transitive support for the selected
+concept. Never call back into MCP to follow the service's own address.
+
+Share one finite request budget across nested reads, including time,
+source count, bytes and depth. Reuse completed work within a request
+by the full versioned identity. Detect visits to an active identity
+as cycles. A missing or denied dependency withholds the claim and
+its dependents. Keep independent results available. Reopening an old
+review target does not put it on the current list of definitions.
+
+### Artifact evidence
+
+Use [Artifact's typed record](https://github.com/VeoveoAI/veoveo-mcp-artifact/blob/main/crates/veoveo-mcp-artifact/src/contract/calls.rs)
+for a source of the form `artifact://artifacts/{artifact_id}`. Parse the
+canonical address through its owner. Declare the delegated read on every
+route that may need it, including search, exact review, comparisons and
+relationships. Without that grant an independent local definition remains
+readable. The server cannot establish a claim that depends on that source.
+Every dependency of a derived claim must be established transitively.
+
+Read the record through the caller's SDK client. Check the echoed identity,
+available state and size. Present the verified resource, media type and
+byte length, separately from the author's note. A permitted citation to
+the Artifact has type `prov:Entity`. Avoid copying names, access lists,
+session details, Task inputs, private metadata or transfer addresses into
+the definition. Bound and deduplicate requests within each operation.
+Repeat the checks after a long computation before returning its results.
+When a source is unavailable, suppress the dependent result on every
+surface. One failed source must leave other independent results usable.
+Bound the time spent waiting for each native provider across the request.
+When that allowance runs out, keep independent local results available.
+Refusal for one object says nothing about the next object's permissions.
+
+Charge the elapsed time for every Artifact read to the operation, even
+when each answer arrives before its individual timeout. Share this
+allowance across publishers and nested citations. Leave time to reopen
+the evidence for the final selection under current access. Do not
+reuse a successful authorization across that boundary.
+
+If a timeout, transport interruption or exhausted allowance prevents
+source verification, mark the bundle view incomplete. Give the same
+notice for a scoped search over that view. Return the independent
+admitted results whose current evidence still agrees. Do not suggest
+that an empty incomplete view establishes absence. Neither the notice
+nor a refusal identifies or counts withheld claims. An ordinary
+object-level refusal alone does not flag a gap. Whole-collection SDK
+search and other operations requiring completeness must decline an
+incomplete selection. A user can open a single domain or an exact
+concept independently of that search.
+
+Reading an Artifact record establishes the identity and availability of
+a retained product. That read alone establishes neither the contents of
+the file nor the result of a scientific measurement. To report a checked
+value, a reader must reopen the native measurement, its exact definition
+and its evidence with the appropriate owner's contract. Sim's consumer
+attester is one example. A knowledge document can explain that result
+and link to it while remaining an authored interpretation.
+
+## Contributing and reviewing
+
+Use ordinary Lore branches for drafts and feedback. The person or agent
+chooses the meaning, scope, evidence, limitations and proposed change. The
+platform supplies the publisher, revision, path, source identities, native
+links and effective reads. Resolve a proposal against an exact base. Verify
+the target and citations, display the source difference and retain unknown
+fields. New hypotheses start as drafts. An unsupported assertion cannot
+be accepted as a verified result.
+
+The App selects a domain and a proposed revision, shows current and
+proposed definitions side by side and links to the actual evidence. A
+prepared edit is a reviewable OKF file for a normal Lore workspace. A
+contributor pushes the proposal with their own Lore rights. Publication
+is an explicit change to the domain's default branch by an authorized
+publisher. Recheck the base and source grants before accepting the
+revision. A concurrent change requires a fresh comparison. Corrections and
+retirements keep their original revision and citations available under
+current access. Record what Lore establishes about a push separately
+from any authorship or review asserted inside the file.
+
+A domain publishes only content its repository readers may see. An
+access check here cannot protect restricted prose already copied into an
+accessible repository. Publishing a broader statement requires a separate
+review and release into the intended audience's repository. An independent
+publication has its own authority and lifecycle.
+
+## Ontology App
+
+Declare `ui://ontology/review` on the typed routes using the SDK's
+[MCP Apps contract](https://github.com/VeoveoAI/veoveo-hub-sdk/blob/main/crates/veoveo-hub-sdk/src/apps/DESIGN.md).
+Embed the [Hub UI bridge](https://github.com/VeoveoAI/veoveo-hub-ui/blob/main/DESIGN.md)
+in the App document at startup. Use its host theme, server calls, resource
+reads and navigation. Keep the revision selection, evidence checks and
+late-response handling in the review view. Show which domain and concept
+are selected. A long revision or path must wrap on a narrow display.
+Link the concept resolver to this App using its standard MCP Apps tool
+metadata. This gives the live catalog an independently discoverable
+destination whenever the resolver and the App are both available.
+The App initializes from a paged domain resource. It can show one
+domain's concepts, resolve a specific term, inspect its directed evidence
+and compare exact revisions. A person can enter a native repository and
+revision to review material that has not been published. Indicate which
+revision is selected and distinguish a proposed revision from the current
+default branch. An explicit search can rank the permitted concepts from
+the selected domain. Changing domains clears previous results, comparisons
+and drafts. Ignore late replies to a superseded selection.
+
+Use the same typed operations in the App and agent clients. Show the
+definition, its sources, status and freshness together. Explain which
+observations the reader could independently verify. Render prose and
+filenames as inert text. Follow native resources only by an admitted
+operation. A selected concept can open the Hub’s current relationship graph
+through the standard `ui/open-link` request to
+`/catalog#record=<encoded exact native record URI>`. Keep the same cited
+edges readable as text in the App, including further relationship pages.
+Clear selected material if a read or traversal fails, and reconcile the
+displayed selection on refresh or return to the App. Never embed external content from a concept.
+
+A contribution starts with a target path, exact base and intended
+change. Gather the text, evidence, limitations and any disconfirming
+test. Resolve sources under current access, derive their addresses
+and show a preview of the new or amended file. Give the contributor
+selectable OKF text, its destination and the checked base for their
+Lore workspace. Preparing or comparing this text writes nothing. Use
+the publisher's normal Lore review and push to make a draft available
+to a second reader or to publish it. Refresh from the actual revision
+after a push. Never report an edit as published from a preview alone.
+
+### Reviewing a change
+
+Use `compare_concept` to compare the same path and root at two exact,
+authorized revisions of one repository. Name the current default branch
+and its tip only when the publisher listing establishes them. A readable
+working revision can still be compared before its publisher opts in.
+Check both selections again before showing the result. Distinguish a new
+path from a withheld file. A missing read cannot be used to claim a
+deletion or to prepare a replacement. Use the source text, file receipts
+and resolved citations for the comparison. Let the reader inspect what
+changed in the meaning, evidence and review history independently.
+Disagreement between two readable claims is a reason to show both.
+
+The `prepare_concept` operation takes an exact base and a proposal for
+one path. Select the publisher's current default branch from the
+authorized domain listing or name a working branch explicitly. The
+latter can be used in an unpublished repository. Use the native branch
+listing to check the named branch. Never infer the default branch from
+its spelling or the order of that listing. Check that the chosen branch
+tip matches the base revision before preparation and before returning
+the preview. A named working branch is no assertion of publication.
+
+Choose creation or amendment explicitly. For creation, check the
+containing tree and require a free path. For amendment, require the exact
+readable base file. Validate and display the amended document through
+the same OKF reader and source checks as a file read from Lore. Keep
+unknown fields and prior verification events, including nested metadata.
+Use stable source IDs for Markdown footnotes. Preserve attribution across
+an edit that reorders the citations.
+
+People and agents may supply a source locator without inventing a
+footnote ID. Reuse the admitted file's ID for the same source or derive
+a stable ID from the locator. Preserve an explicit, unambiguous ID.
+Show the resulting citations in the preview. Make a selected concept
+available as a citation without asking the user to reconstruct its URI.
+Preparing an amendment keeps existing citations. Explain this when
+collecting additional sources.
+
+Keep unsent edits in memory during an automatic focus refresh when
+the same base and dependencies remain admitted. Invalidate old
+comparisons and checked previews immediately. Before restoring any
+prefilled content or reference, confirm that its source is still
+admitted. Never persist a scratch draft to browser storage. Discard it
+on a domain change, loss of access or changed base. Tell the contributor
+when the selected base changed and a fresh review is needed.
+
+Generate draft files for concepts, hypotheses, findings, feedback and
+corrections. An authored finding must identify its evidence. Feedback
+and corrections identify a selected source and revision. Make the scope,
+limitations and a proposed test explicit in the prose where relevant.
+Record the tool and its version when it generates the document, along
+with the time of a meaningful change. This cannot confirm the new text
+on behalf of a reviewer. Refresh the current base before returning a
+preview. A later branch change calls for a new review. Native Lore
+publication still checks for intervening changes at push time.
+
+The review preview preserves extension values and verification history by
+merging the typed change into the original YAML mapping, then parsing the
+serialized result again and checking that all field values agree. Meaningful
+edits may change YAML formatting or comments. The original source remains
+available for the before-and-after review. An unchanged frontmatter mapping
+keeps its original text. The preview is never a published revision.

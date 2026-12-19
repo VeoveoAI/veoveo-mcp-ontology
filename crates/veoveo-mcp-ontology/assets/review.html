@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ontology</title>
+<style>
+:root{color-scheme:light dark;font-family:var(--font-sans,system-ui,sans-serif);font-size:14px;--bg:var(--color-background-primary,light-dark(#fff,#12151a));--panel:var(--color-background-secondary,light-dark(#f7f8fa,#191d24));--fg:var(--color-text-primary,light-dark(#20242b,#e6e9ee));--line:var(--color-border-primary,light-dark(#d6d9dd,#353a44));--muted:var(--color-text-secondary,light-dark(#59636d,#b8bfca));--accent:var(--color-text-info,light-dark(#075a76,#8cd8e8));background:var(--bg);color:var(--fg)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;padding:16px}
+main{max-width:1380px;margin:auto}
+h1,h2,h3,p{margin:0 0 8px}
+h1{font-size:24px}
+h2{font-size:18px}
+h3{font-size:14px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--bg);padding:7px 10px;border-radius:7px;cursor:pointer;text-align:left;overflow-wrap:anywhere}
+button:hover:not(:disabled),button:focus-visible{border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+input,select,textarea{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:8px;min-width:0;width:100%}
+textarea{resize:vertical}
+.revision-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.revision-comparison article{padding:10px;border:1px solid var(--line);border-radius:8px;min-width:0;margin:0}
+label{display:grid;gap:5px;font-size:12px;color:var(--muted)}
+header,.heading,.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+header{justify-content:space-between;margin-bottom:16px}
+.header-copy{max-width:700px}
+.muted,.status{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.workspace{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:16px}
+.panel{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--panel);min-width:0}
+.list{display:grid;gap:7px;margin:10px 0}
+.list button{text-align:left;display:grid;gap:5px}
+.list button[aria-current=true]{border-color:var(--accent);box-shadow:inset 3px 0 var(--accent)}
+.list button span{font-size:12px;color:var(--muted)}
+form{display:grid;gap:9px;margin:10px 0}
+.review-grid{display:grid;grid-template-columns:minmax(210px,290px) minmax(0,1fr);gap:14px;margin-top:12px}
+.detail{min-width:0}
+.uri,pre{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;overflow-wrap:anywhere;white-space:pre-wrap;word-break:break-word}
+.uri{color:var(--muted);margin:8px 0}
+pre{background:var(--bg);border:1px solid var(--line);padding:12px;border-radius:7px}
+section+section,article+article{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+summary{cursor:pointer}
+.pill{display:inline-block;border:1px solid var(--line);padding:4px 8px;border-radius:99px;font-size:12px}
+.primary{border-color:var(--accent);color:var(--accent)}
+[hidden]{display:none!important}
+@media(max-width:820px){.workspace,.review-grid,.revision-comparison{grid-template-columns:minmax(0,1fr)}body{padding:10px}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="header-copy"><h1>Ontology</h1><p class="muted">Review publisher-owned definitions, exact revisions and cited sources.</p></div><button id="refresh">Refresh domains</button></header>
+<p id="status" class="status" role="status">Connecting to the host…</p>
+<div class="workspace">
+<aside class="panel">
+  <h2>Current domains</h2>
+  <div id="domains" class="list"></div>
+  <div class="controls"><button id="prev" disabled>Previous</button><button id="next" disabled>Next</button></div>
+  <section>
+   <h3>Review an exact revision</h3>
+   <form id="historical">
+    <label>Repository ID<input id="repository" required autocomplete="off"></label>
+    <label>Revision<input id="revision" required autocomplete="off"></label>
+    <label>Bundle root<input id="root" value="knowledge" autocomplete="off"></label>
+    <button class="primary" type="submit">Open revision</button>
+   </form>
+  </section>
+</aside>
+<section class="panel" aria-label="Selected domain">
+  <h2 id="domain-title">Select a domain</h2>
+  <p id="domain-pin" class="uri"></p>
+  <p id="domain-state" class="muted" role="status">Select a current publisher or enter an exact revision.</p>
+  <div id="review" hidden>
+    <div class="review-grid">
+      <div><h3>Concepts</h3>
+        <label>Filter names<input id="filter" autocomplete="off"></label>
+        <div id="concepts" class="list"></div>
+        <form id="resolve-form">
+          <label>Resolve<select id="resolve-kind"><option value="label">Label</option><option value="term">Qualified term</option></select></label>
+          <input id="resolve-value" aria-label="Term or label" autocomplete="off" required>
+          <button>Find exact definition</button>
+        </form>
+        <form id="search-form">
+          <label>Search this revision<input id="search-text" required autocomplete="off"></label>
+          <button>Search meaning and words</button>
+        </form>
+        <p id="search-status" class="muted" role="status"></p>
+        <div id="matches" class="list"></div>
+      </div>
+      <div class="detail"><div id="detail" aria-live="polite"><p class="muted">Open a concept to review its source.</p></div>
+      <section id="authoring">
+        <h2>Review a change</h2>
+        <form id="compare-form">
+          <label>Concept path<input id="compare-path" required autocomplete="off"></label>
+          <label>Proposed exact revision<input id="proposed-revision" required autocomplete="off"></label>
+          <button>Compare with selected revision</button>
+        </form>
+        <div id="comparison" aria-live="polite"></div>
+        <h2>Prepare a draft</h2>
+        <p class="muted">Prepare one OKF file for your Lore workspace. The server will check its base and sources and return a preview for review.</p>
+        <form id="draft-form">
+          <div class="controls"><button id="new-draft" type="button">New draft</button><button id="amend-draft" type="button" disabled>Use selected concept</button></div>
+          <label>Change<select id="draft-change"><option value="create">Create</option><option value="amend">Amend existing file</option></select></label>
+          <label>Base branch<select id="draft-branch-mode"><option value="publisher_current">Current publisher default</option><option value="working_branch">Named working branch</option></select></label>
+          <label>Working branch<input id="draft-branch" autocomplete="off"></label>
+          <label>Destination path<input id="draft-path" required autocomplete="off"></label>
+          <label>Type<input id="draft-kind" value="Hypothesis" required autocomplete="off"></label>
+          <label>Title<input id="draft-title" required autocomplete="off"></label>
+          <label>Summary<input id="draft-description" autocomplete="off"></label>
+          <label>Body and limitations<textarea id="draft-body" rows="8" required></textarea></label>
+          <label>Sources (one locator per line, or optional ID | locator)<textarea id="draft-sources" rows="4"></textarea></label>
+          <p class="muted">New sources receive stable IDs. Existing citations stay unless their file is edited in Lore.</p>
+          <div class="controls"><button id="draft-cite" type="button" disabled>Add selected concept as a source</button><button id="draft-target" type="button" disabled>Use selected concept as review target</button><button id="clear-target" type="button">Clear target</button></div>
+          <p id="target-label" class="uri"></p>
+          <button class="primary">Check draft preview</button>
+        </form>
+        <div id="preview" aria-live="polite"></div>
+      </section></div>
+    </div>
+  </div>
+</section>
+</div>
+</main>
+<script>
+/*APP_SCRIPT*/
+"use strict";
+(()=>{
+ const $=id=>document.getElementById(id);
+ let domainEpoch=0,recordEpoch=0,searchEpoch=0,pageEpoch=0,edgeEpoch=0,initialized=false;
+ let cursor=null,nextCursor=null,previous=[],bundle=null,selectedDomain=null,selectedUri=null,lastRecordRead=0;
+ let currentMode=false,selectedPublisher=null,domainRows=[],rechecking=false;
+ let reviewEpoch=0,previewEpoch=0,selectedRecord=null,reviewTarget=null;
+ const object=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
+ const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n;};
+ const button=(label,click)=>{const n=node("button",label);n.type="button";n.addEventListener("click",click);return n;};
+ const read=uri=>veoveoApp.read(uri);
+ const call=(name,args)=>veoveoApp.tool(name,args,125000);
+ function sameSelection(a,b){return object(a)&&object(b)&&a.repository===b.repository&&a.revision===b.revision&&a.root===b.root;}
+ function conceptMember(value){
+   const member=bundle?.concepts.find(row=>row.concept.resource===value?.resource);
+   if(!member||member.concept.term!==value.term||value.domain!==bundle.domain||value.scope!==bundle.scope||value.revision!==bundle.selection.revision)throw Error("Concept identity mismatch.");
+   return member;
+ }
+ function unavailable(message){clearSelection();$("domain-state").textContent=message;}
+ function renderDomains(){
+   $("domains").replaceChildren(...domainRows.map(domain=>{
+     const b=button(domain.label,()=>openDomain(domain));b.setAttribute("aria-current",String(selectedDomain===domain.owner));return b;
+   }));
+   if(!domainRows.length)$("domains").append(node("p","No current domains on this page.","muted"));
+ }
+ function clearSelection(){
+   domainEpoch++;recordEpoch++;searchEpoch++;resetAuthoring();bundle=null;selectedDomain=null;selectedUri=null;selectedPublisher=null;currentMode=false;
+   $("review").hidden=true;$("concepts").replaceChildren();$("matches").replaceChildren();
+   $("detail").replaceChildren(node("p","Open a concept to review its source.","muted"));
+   $("domain-pin").textContent="";$("domain-title").textContent="Select a domain";
+   $("search-status").textContent="";$("domain-state").textContent="Select a publisher or enter an exact revision.";
+   renderDomains();
+ }
+ async function page(){
+   const ticket=++pageEpoch;
+   $("domains").replaceChildren(node("p","Reading current domains…","muted"));
+   $("prev").disabled=true;$("next").disabled=true;
+   const uri="ontology://domains?limit=50"+(cursor?"&cursor="+encodeURIComponent(cursor):"");
+   try{
+     const answer=await read(uri);if(ticket!==pageEpoch)return;
+     if(!Array.isArray(answer?.items)||answer.items.some(domain=>!object(domain)||typeof domain.label!=="string"||typeof domain.owner!=="string"||!domain.owner.startsWith("ontology://domains/")||typeof domain.domain!=="string"||typeof domain.scope!=="string"))throw Error();
+     domainRows=answer.items;renderDomains();
+     nextCursor=typeof answer.nextCursor==="string"?answer.nextCursor:null;
+     $("next").disabled=!nextCursor;$("prev").disabled=!previous.length;
+     $("status").textContent="Current domain listing.";
+   }catch{if(ticket===pageEpoch){domainRows=[];clearSelection();$("domains").replaceChildren(node("p","The domain listing is unavailable. Refresh to retry.","muted"));$("prev").disabled=!previous.length;}}
+ }
+ $("prev").addEventListener("click",()=>{cursor=previous.pop()??null;clearSelection();page();});
+ $("next").addEventListener("click",()=>{if(nextCursor){previous.push(cursor);cursor=nextCursor;clearSelection();page();}});
+ $("refresh").addEventListener("click",()=>{cursor=null;previous=[];clearSelection();page();});
+ async function openDomain(domain){
+   clearSelection();selectedDomain=domain.owner;selectedPublisher=domain;currentMode=true;renderDomains();const ticket=domainEpoch;
+   $("domain-title").textContent=domain.label;$("domain-state").textContent="Reading the current pinned bundle…";
+   try{
+     const current=await read(domain.owner);if(ticket!==domainEpoch)return;
+     if(current.domain?.owner!==domain.owner||current.domain?.domain!==domain.domain||current.domain?.scope!==domain.scope)throw Error();
+     if(!current.bundle){$("domain-state").textContent="The default branch has no revision.";return;}
+     if(domain.owner!=="ontology://domains/"+current.repository||current.bundle.selection?.repository!==current.repository||current.bundle.domain!==domain.domain||current.bundle.scope!==domain.scope||current.bundle.selection?.root!=="knowledge")throw Error();
+     showBundle(current.bundle,current.domain.label,"Current default branch · "+current.defaultBranch);
+   }catch{if(ticket===domainEpoch)unavailable("This domain is unavailable or incomplete. Choose another domain or refresh.");}
+ }
+ $("historical").addEventListener("submit",async event=>{
+   event.preventDefault();const selection={repository:$("repository").value.trim(),revision:$("revision").value.trim(),root:$("root").value};
+   clearSelection();const ticket=domainEpoch;
+   $("domain-state").textContent="Reading the exact revision…";
+   try{
+     const answer=await call("review_bundle",selection);
+     if(ticket!==domainEpoch)return;
+     if(!sameSelection(answer.selection,selection))throw Error();
+     showBundle(answer,selection.repository,"Explicit revision review");
+   }catch{if(ticket===domainEpoch)$("domain-state").textContent="The exact revision or its sources are unavailable.";}
+ });
+ function showBundle(value,label,status){
+   if(!object(value.selection)||!Array.isArray(value.concepts)||typeof value.domain!=="string"||typeof value.scope!=="string"||value.concepts.some(row=>{
+     const c=row?.concept;
+     return !object(c)||typeof c.resource!=="string"||!c.resource.startsWith("ontology://concepts/")||typeof c.term!=="string"||c.domain!==value.domain||c.scope!==value.scope||c.revision!==value.selection.revision;
+   })||new Set(value.concepts.map(row=>row.concept.resource)).size!==value.concepts.length)throw Error();
+   bundle=value;$("draft-branch-mode").value=currentMode?"publisher_current":"working_branch";$("review").hidden=false;$("domain-title").textContent=label;
+   $("domain-pin").textContent=value.selection.revision+" · "+(value.selection.root||"/");
+   $("domain-state").textContent=status+" · "+value.concepts.length+" concepts available"+(value.incomplete?" · Some sources could not be checked. Refresh to try again.":"");
+   $("filter").value="";renderConcepts();
+ }
+ function renderConcepts(){
+   if(!bundle)return;
+   const query=$("filter").value.toLowerCase();
+   const rows=bundle.concepts.filter(summary=>[summary.concept.label,summary.kind,summary.path].some(value=>String(value).toLowerCase().includes(query)));
+   $("concepts").replaceChildren(...rows.map(summary=>{
+     const b=button(summary.concept.label,()=>openConcept(summary.concept.resource));
+     b.append(node("span",summary.kind+" · "+summary.status));b.setAttribute("aria-current",String(selectedUri===summary.concept.resource));return b;
+   }));
+   if(!rows.length)$("concepts").append(node("p","No matching concepts.","muted"));
+ }
+ $("filter").addEventListener("input",renderConcepts);
+ function matches(rows,label){
+   $("matches").replaceChildren(...rows.map(hit=>{
+     const uri=hit.uri??hit.resource;
+     const member=bundle.concepts.find(row=>row.concept.resource===uri);
+     if(!member)throw Error("The displayed revision changed.");
+     if(hit.resource)conceptMember(hit);
+     const b=button(member.concept.label,()=>openConcept(uri));
+     b.append(node("span",member.kind+" · "+member.status));return b;
+   }));
+   $("search-status").textContent=label+" · "+rows.length+" results";
+ }
+ $("resolve-form").addEventListener("submit",async event=>{
+   event.preventDefault();if(!bundle)return;
+   const ticket=domainEpoch,queryTicket=++searchEpoch,kind=$("resolve-kind").value,value=$("resolve-value").value;
+   $("matches").replaceChildren();$("search-status").textContent="Resolving in the selected revision…";
+   try{
+     const reply=await call("resolve_concept",{selector:{kind,[kind]:value},domain:bundle.domain,scope:bundle.scope,...(currentMode?{}:{revision:bundle.selection.revision})});
+     if(ticket!==domainEpoch||queryTicket!==searchEpoch)return;
+     if(!["exact","ambiguous","missing"].includes(reply?.status))throw Error();
+     const rows=reply.status==="exact"?[reply.concept]:reply.status==="ambiguous"?reply.choices:[];
+     matches(rows,"Exact resolution");
+   }catch{if(ticket===domainEpoch&&queryTicket===searchEpoch)unavailable("The selected definition could not be reconciled. Open the domain again.");}
+ });
+ $("search-form").addEventListener("submit",async event=>{
+   event.preventDefault();if(!bundle)return;
+   const ticket=domainEpoch,queryTicket=++searchEpoch;
+   $("matches").replaceChildren();$("search-status").textContent="Searching the selected revision…";
+   try{
+     const reply=await call("search_domain",{selection:bundle.selection,current:currentMode,query:{parts:[{type:"text",text:$("search-text").value}],limit:20}});
+     if(ticket!==domainEpoch||queryTicket!==searchEpoch)return;
+     if(!Array.isArray(reply?.hits))throw Error();
+     matches(reply.hits,reply.incomplete?"Search incomplete. Open the domain or an exact concept to continue":"Semantic search");
+   }catch{if(ticket===domainEpoch&&queryTicket===searchEpoch)unavailable("The complete search is unavailable. Open the domain again.");}
+ });
+ async function openConcept(uri){
+   if(!bundle||!bundle.concepts.some(row=>row.concept.resource===uri))return;
+   resetAuthoring();selectedUri=uri;lastRecordRead=Date.now();renderConcepts();const ticket=domainEpoch,recordTicket=++recordEpoch;
+   const current=()=>ticket===domainEpoch&&recordTicket===recordEpoch&&selectedUri===uri;
+   $("detail").replaceChildren(node("p","Reading the exact concept and sources…","muted"));
+   try{
+     const record=await read(uri);if(!current())return;
+     if(record.summary?.concept?.resource!==uri||!sameSelection(record.selection,bundle.selection))throw Error();
+     conceptMember(record.summary.concept);
+     renderRecord(record,current);
+     await relationshipPage(uri,current,null,[]);
+   }catch{if(current())unavailable("The selected concept or a required source is unavailable.");}
+ }
+ async function relationshipPage(uri,current,cursor,history){
+   if(!current())return;
+   const ticket=++edgeEpoch;
+   const target=$("edges"),controls=$("edge-controls");
+   target.replaceChildren(node("p","Reading relationships…","muted"));controls.replaceChildren();
+   try{
+     const page=await call("relationships",{filters:{subject:uri,direction:"both"},limit:100,...(cursor?{cursor}:{})});
+     if(!current()||ticket!==edgeEpoch)return;
+     if(!Array.isArray(page?.items)||page.items.some(statement=>{
+       const source=statement?.subject?.["@id"],target=statement?.object?.["@id"];
+       return typeof source!=="string"||typeof target!=="string"||typeof statement.predicate!=="string"||source!==uri&&target!==uri;
+     }))throw Error();
+     target.replaceChildren(...page.items.map(statement=>{
+       const entry=node("article");entry.append(node("p",statement.subject["@id"]+" → "+statement.predicate+" → "+statement.object["@id"],"uri"));
+       for(const citation of statement.citations??[])entry.append(node("p","Cited receipt · "+citation["@id"],"uri"));
+       return entry;
+     }));
+     if(!target.childElementCount)target.append(node("p","No adjacent statements established on this page.","muted"));
+     if(history.length)controls.append(button("Previous relationships",()=>relationshipPage(uri,current,history.at(-1),history.slice(0,-1))));
+     if(typeof page.nextCursor==="string"&&page.nextCursor&&page.nextCursor!==cursor&&!history.includes(page.nextCursor))controls.append(button("Next relationships",()=>relationshipPage(uri,current,page.nextCursor,[...history,cursor])));
+   }catch{if(current()&&ticket===edgeEpoch)unavailable("Current relationships are unavailable. Open the domain again.");}
+ }
+ function resetDraft(){
+   previewEpoch++;reviewTarget=null;$("preview").replaceChildren();$("target-label").textContent="";
+   for(const id of ["draft-path","draft-title","draft-description","draft-body","draft-sources"])$(id).value="";
+   $("draft-kind").value="Hypothesis";$("draft-change").value="create";
+ }
+ function resetAuthoring(){
+   reviewEpoch++;selectedRecord=null;resetDraft();$("compare-path").value="";$("proposed-revision").value="";
+   $("comparison").replaceChildren();$("amend-draft").disabled=true;$("draft-target").disabled=true;$("draft-cite").disabled=true;
+   $("draft-branch").value="";
+ }
+ function evidenceNode(citation){
+   const line=node("article");line.append(node("p",citation.authoredResource,"uri"));
+   if(citation.artifact)line.append(node("p","Artifact record available · "+citation.artifact.mediaType+" · "+citation.artifact.bytes+" bytes","muted"),node("p",citation.artifact.resource,"uri"),node("p","Contents and measurements remain unchecked by this read.","muted"));
+   else if(citation.receipt)line.append(node("p","Read under current access","muted"),node("p",citation.receipt.contributor.repository+" · "+citation.receipt.contributor.revision,"uri"),node("p",citation.receipt.contributor.path+" · "+citation.receipt.digest,"uri"));
+   else line.append(node("p","Authored reference. Its contents were not independently read.","muted"));
+   return line;
+ }
+ function exactRecord(value,selection,path){
+   return object(value)&&sameSelection(value.selection,selection)&&value.summary?.path===path&&value.summary?.concept?.revision===selection.revision&&typeof value.frontmatter==="string"&&typeof value.body==="string"&&object(value.source?.logical)&&value.source.logical.repository===selection.repository&&value.source.logical.revision===selection.revision&&value.source.logical.path===(selection.root?selection.root+"/":"")+path;
+ }
+ function comparisonCard(label,record){
+   const card=node("article");card.append(node("h3",label));
+   if(!record){card.append(node("p","The exact base directory has no entry for the selected path.","muted"));return card;}
+   card.append(node("p",record.summary.concept.label),node("p",record.summary.status+" · "+record.summary.trust+" · "+record.summary.freshness,"muted"),node("p",record.selection.revision+" · "+record.source.digest,"uri"),node("pre",record.frontmatter),node("pre",record.body));
+   for(const citation of record.sources??[])card.append(evidenceNode(citation));
+   if(record.describedResource)card.append(node("h3","Described asset"),evidenceNode(record.describedResource));
+   return card;
+ }
+ $("compare-form").addEventListener("submit",async event=>{
+   event.preventDefault();if(!bundle)return;
+   const ticket=domainEpoch,version=++reviewEpoch,base={...bundle.selection},path=$("compare-path").value,proposedRevision=$("proposed-revision").value.trim(),proposed={...base,revision:proposedRevision};
+   const current=()=>ticket===domainEpoch&&version===reviewEpoch;
+   $("comparison").replaceChildren(node("p","Reading both exact revisions…","muted"));
+   try{
+     const answer=await call("compare_concept",{base,path,proposedRevision});if(!current())return;
+     if(!sameSelection(answer.base,base)||!sameSelection(answer.proposed,proposed)||answer.path!==path||!exactRecord(answer.after,proposed,path)||(answer.before!=null&&!exactRecord(answer.before,base,path)))throw Error();
+     const grid=node("div",undefined,"revision-comparison");grid.append(comparisonCard("Selected revision",answer.before),comparisonCard("Proposed revision",answer.after));
+     const tip=answer.currentDefault;$("comparison").replaceChildren(node("p",tip?"Current publisher default · "+tip.branch+" · "+tip.revision:"No current publisher default was established.","muted"),grid);
+   }catch{if(current())$("comparison").replaceChildren(node("p","Both revisions and their sources must be readable. Refresh the selection and try again.","muted"));}
+ });
+ $("new-draft").addEventListener("click",resetDraft);
+ $("amend-draft").addEventListener("click",()=>{
+   if(!selectedRecord)return;resetDraft();const record=selectedRecord;
+   $("draft-change").value="amend";$("draft-path").value=record.summary.path;$("draft-kind").value=record.summary.kind;$("draft-title").value=record.summary.concept.label;$("draft-description").value=record.description??"";$("draft-body").value=record.body;
+   $("draft-sources").value=(record.sources??[]).filter(source=>typeof source.id==="string").map(source=>source.id+" | "+source.authoredResource).join("\n");
+ });
+ $("draft-cite").addEventListener("click",()=>{
+   if(!selectedRecord)return;const uri=selectedRecord.summary.concept.resource;
+   const lines=$("draft-sources").value.split(/\r?\n/).filter(line=>line.trim());
+   if(!lines.some(line=>line.trim()===uri||line.endsWith(" | "+uri)||line.endsWith("\t"+uri)))lines.push(uri);
+   $("draft-sources").value=lines.join("\n");previewEpoch++;$("preview").replaceChildren();
+ });
+ $("draft-target").addEventListener("click",()=>{
+   if(!selectedRecord)return;previewEpoch++;$("preview").replaceChildren();reviewTarget={selection:{...selectedRecord.selection},path:selectedRecord.summary.path};$("target-label").textContent=selectedRecord.summary.concept.resource;
+ });
+ $("clear-target").addEventListener("click",()=>{previewEpoch++;reviewTarget=null;$("preview").replaceChildren();$("target-label").textContent="";});
+ $("draft-form").addEventListener("input",()=>{previewEpoch++;$("preview").replaceChildren();});
+ $("draft-form").addEventListener("submit",async event=>{
+   event.preventDefault();if(!bundle)return;
+   const ticket=domainEpoch,version=++previewEpoch,base={...bundle.selection},path=$("draft-path").value,change=$("draft-change").value;
+   const current=()=>ticket===domainEpoch&&version===previewEpoch;
+   const sources=$("draft-sources").value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map(line=>{
+     const tab=line.indexOf("\t"),bar=line.indexOf(" | "),at=tab>0?tab:bar,separator=tab>0?1:3;
+     return at>0?{id:line.slice(0,at).trim(),resource:line.slice(at+separator).trim()}:{resource:line};
+   });
+   const branchMode=$("draft-branch-mode").value,branch=branchMode==="publisher_current"?{kind:branchMode}:{kind:branchMode,branch:$("draft-branch").value};
+   $("preview").replaceChildren(node("p","Checking the exact base and current evidence…","muted"));
+   try{
+     const answer=await call("prepare_concept",{base,branch,path,change,kind:$("draft-kind").value,title:$("draft-title").value,description:$("draft-description").value||null,body:$("draft-body").value,sources,target:reviewTarget});if(!current())return;
+     if(!sameSelection(answer.base,base)||answer.path!==path||answer.baseTip?.revision!==base.revision||(branchMode==="working_branch"&&answer.baseTip?.branch!==branch.branch)||typeof answer.file!=="string"||typeof answer.digest!=="string"||!Array.isArray(answer.sources)||(change==="amend"?!exactRecord(answer.before,base,path):answer.before!=null))throw Error();
+     const text=node("textarea");text.readOnly=true;text.rows=12;text.value=answer.file;text.setAttribute("aria-label","Prepared OKF file");
+     $("preview").replaceChildren(node("h3","Checked draft preview"),node("p","Base "+answer.baseTip.branch+" · "+answer.baseTip.revision,"uri"),node("p",path+" · "+answer.digest,"uri"),node("p","Copy this file into your Lore workspace at the stated base. Review and push it through Lore to make a proposal available. The preview has not been published.","muted"),text);
+     for(const citation of answer.sources)$("preview").append(evidenceNode(citation));
+     if(answer.describedResource)$("preview").append(node("h3","Review target or described asset"),evidenceNode(answer.describedResource));
+   }catch{if(current())$("preview").replaceChildren(node("p","The selected branch tip, change, or required evidence could not be established. Reopen the exact base before preparing another draft.","muted"));}
+ });
+ function renderRecord(record,current){
+   selectedRecord=record;$("compare-path").value=record.summary.path;$("amend-draft").disabled=false;$("draft-target").disabled=false;$("draft-cite").disabled=false;
+   const summary=record.summary,term=summary.concept,uri=term.resource;
+   const detail=$("detail");
+   const tags=node("div",undefined,"controls");for(const value of [summary.kind,summary.status,summary.trust,summary.freshness])tags.append(node("span",value,"pill"));
+   const graph=button("View relationships",async()=>{
+     if(!current())return;
+     try{await veoveoApp.openLink("/catalog#record="+encodeURIComponent(uri));}
+     catch{if(current())$("graph-status").textContent="The host could not navigate. The cited statements remain below.";}
+   });graph.className="primary";
+   const graphStatus=node("p","","muted");graphStatus.id="graph-status";
+   const source=node("section");source.append(node("h3","Source receipt"),
+     node("p",record.source.contributor.repository+" · "+record.source.contributor.revision,"uri"),
+     node("p",record.source.contributor.path+" · "+record.source.digest,"uri"));
+   const references=node("section");references.append(node("h3","Cited sources"));
+   for(const citation of record.sources??[])references.append(evidenceNode(citation));
+   if(record.describedResource){references.append(node("h3","Described asset"),evidenceNode(record.describedResource));}
+   if(!(record.sources??[]).length)references.append(node("p","No source entries.","muted"));
+   const metadata=node("details");metadata.append(node("summary","Original OKF frontmatter"),node("pre",record.frontmatter));
+   const edges=node("section");edges.append(node("h3","Directed relationships"));const listing=node("div");listing.id="edges";listing.append(node("p","Reading relationships…","muted"));const controls=node("div",undefined,"controls");controls.id="edge-controls";edges.append(listing,controls);
+   detail.replaceChildren(node("h2",term.label),tags,node("p",term.term,"uri"),node("p",uri,"uri"),graph,graphStatus,
+     node("pre",record.body),metadata,source,references,edges);
+   for(const warning of record.warnings??[])detail.append(node("p",warning,"muted"));
+ }
+ async function recheck(){
+   if(!initialized||!bundle||rechecking||Date.now()-lastRecordRead<5000)return;
+   rechecking=true;lastRecordRead=Date.now();
+   const uri=selectedUri,publisher=selectedPublisher,selection=bundle.selection,expectedEpoch=domainEpoch+1,expectedRecord=recordEpoch+1;
+   const editIds=["draft-path","draft-title","draft-description","draft-body","draft-sources","draft-kind","draft-change","draft-branch-mode","draft-branch","compare-path","proposed-revision"];
+   const edits=Object.fromEntries(editIds.map(id=>[id,$(id).value]));const target=reviewTarget;
+   const restore=()=>{
+     if(target&&(!selectedRecord||!sameSelection(target.selection,selectedRecord.selection)||target.path!==selectedRecord.summary.path))return;
+     for(const id of editIds)$(id).value=edits[id];reviewTarget=target;
+     $("target-label").textContent=target?selectedRecord.summary.concept.resource:"";
+   };
+   // Fence outstanding concept and search replies while the selected bundle is re-admitted.
+   try{
+     if(currentMode)await openDomain(publisher);
+     else{
+       clearSelection();const ticket=domainEpoch;
+       try{
+         const value=await call("review_bundle",selection);
+         if(ticket!==domainEpoch)return;
+         if(!sameSelection(value.selection,selection))throw Error();
+         showBundle(value,selection.repository,"Explicit revision review");
+       }catch{if(ticket===domainEpoch)unavailable("The selected revision is unavailable.");}
+     }
+     if(domainEpoch===expectedEpoch&&recordEpoch===expectedRecord&&bundle&&sameSelection(bundle.selection,selection)){
+       if(uri&&bundle.concepts.some(row=>row.concept.resource===uri)){
+         const task=openConcept(uri),expectedPreview=previewEpoch;
+         await task;
+         if(domainEpoch===expectedEpoch&&recordEpoch===expectedRecord+1&&previewEpoch===expectedPreview&&selectedUri===uri&&selectedRecord)restore();
+       }else if(!uri&&!target){restore();}
+     }
+   }finally{rechecking=false;}
+ }
+ window.addEventListener("focus",recheck);
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden)recheck();});
+ async function start(){
+   try{await veoveoApp.connect("Ontology");initialized=true;await page();}
+   catch{$("status").textContent="The review App could not connect to its host.";}
+ }
+ start();
+})();
+</script>
+</body>
+</html>
