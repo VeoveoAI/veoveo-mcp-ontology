@@ -6,6 +6,7 @@ use rmcp::{
     service::RequestContext,
 };
 use std::sync::{Arc, LazyLock, Mutex};
+use tokio::sync::oneshot;
 use veoveo_hub_sdk::{
     docs::ServerDocs,
     hosting::{
@@ -21,8 +22,13 @@ use veoveo_mcp_embedding::contract::{
 use veoveo_types::{ResourceScheme, Sha256Digest};
 
 pub(super) fn serve(mesh: &mut TestMesh) -> Arc<Mutex<Vec<String>>> {
+    serve_controlled(mesh).0
+}
+
+pub(super) fn serve_controlled(mesh: &mut TestMesh) -> (Arc<Mutex<Vec<String>>>, PauseControl) {
     let synthetic = Synthetic::default();
     let texts = synthetic.texts.clone();
+    let pause = synthetic.pause.clone();
     mesh.register_server(
         veoveo_types::ServerSlug::parse("embedding").unwrap(),
         Synthetic::routes().authorization(),
@@ -32,8 +38,37 @@ pub(super) fn serve(mesh: &mut TestMesh) -> Arc<Mutex<Vec<String>>> {
             .handler(move || Hosted::new(synthetic.clone()))
             .build(),
     );
-    texts
+    (texts, pause)
 }
+
+struct PendingPause {
+    marker: &'static str,
+    entered: oneshot::Sender<()>,
+    resume: oneshot::Receiver<()>,
+}
+
+/// A one-shot barrier reached only after a matching document has been recorded
+/// by the actual synthetic Embedding handler. No locks are held while waiting.
+#[derive(Clone, Default)]
+pub(super) struct PauseControl(Arc<Mutex<Option<PendingPause>>>);
+impl PauseControl {
+    pub(super) fn once_on(
+        &self,
+        marker: &'static str,
+    ) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (entered, ready) = oneshot::channel();
+        let (release, resume) = oneshot::channel();
+        let mut pending = self.0.lock().unwrap();
+        assert!(pending.is_none(), "a fixture pause is already armed");
+        *pending = Some(PendingPause {
+            marker,
+            entered,
+            resume,
+        });
+        (ready, release)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, veoveo_types::Vocabulary)]
 #[vocabulary(scope)]
 pub enum NoScope {}
@@ -42,6 +77,7 @@ pub enum NoScope {}
 #[derive(Clone, Default)]
 pub(super) struct Synthetic {
     pub texts: Arc<Mutex<Vec<String>>>,
+    pause: PauseControl,
 }
 
 pub(super) struct SyntheticContract;
@@ -99,12 +135,31 @@ impl Synthetic {
         context: RequestContext<RoleServer>,
     ) -> Result<EmbeddingResult, ToolError> {
         hub_identity(&context)?;
-        for item in &request.items {
-            for part in &item.content {
-                if let veoveo_hub_sdk::knowledge::ContentPart::Text { text } = part {
-                    self.texts.lock().unwrap().push(text.clone());
+        let pause = {
+            let mut pending = self.pause.0.lock().unwrap();
+            let mut recorded = self.texts.lock().unwrap();
+            let mut matched = false;
+            for item in &request.items {
+                for part in &item.content {
+                    if let veoveo_hub_sdk::knowledge::ContentPart::Text { text } = part {
+                        matched |= pending
+                            .as_ref()
+                            .is_some_and(|gate| text.contains(gate.marker));
+                        recorded.push(text.clone());
+                    }
                 }
             }
+            if matched { pending.take() } else { None }
+        };
+        if let Some(pause) = pause {
+            pause
+                .entered
+                .send(())
+                .expect("fixture still awaiting embedding");
+            pause
+                .resume
+                .await
+                .expect("fixture explicitly releases embedding");
         }
         let items: Vec<_> = request
             .items

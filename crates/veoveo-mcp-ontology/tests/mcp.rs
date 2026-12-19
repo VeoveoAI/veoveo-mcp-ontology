@@ -788,6 +788,7 @@ struct SimulationFixture {
     owner: Arc<Mutex<simulation::State>>,
     artifact: Arc<Mutex<artifact::State>>,
     texts: Arc<Mutex<Vec<String>>>,
+    pause: embedding::PauseControl,
 }
 impl SimulationFixture {
     async fn start(grant_sim: bool) -> Self {
@@ -797,7 +798,7 @@ impl SimulationFixture {
             ..NativeState::default()
         }));
         let mut mesh = TestMesh::bind().await;
-        let texts = embedding::serve(&mut mesh);
+        let (texts, pause) = embedding::serve_controlled(&mut mesh);
         let artifact = artifact::serve(&mut mesh);
         let owner = simulation::serve(&mut mesh);
         mesh.hub_route(
@@ -833,6 +834,7 @@ impl SimulationFixture {
             owner,
             artifact,
             texts,
+            pause,
         }
     }
 }
@@ -1021,6 +1023,188 @@ async fn native_sim_citations_bind_event_identity_and_current_task_access() {
         assert!(denied(&mesh.call("ontology","relationships",json!({"filters":{"subject":artifact_feedback,"direction":"outgoing"},"limit":100})).await));
         assert!(has(&simulation_bundle(&fixture).await,"term.md"));
     }).await.expect("bounded synthetic native evidence fixture");
+}
+
+const MEASURED_BODY: &str = "Authored interpretation of the selected history.";
+const MEASURED_CHILD_BODY: &str = "Transitive native source.";
+
+fn rank_hit<'a>(answer: &'a Value, uri: &str) -> &'a Value {
+    assert!(!denied(answer), "{answer}");
+    answer["result"]["structuredContent"]["hits"]
+        .as_array()
+        .unwrap_or_else(|| panic!("missing complete ranking: {answer}"))
+        .iter()
+        .find(|hit| hit["uri"] == uri)
+        .unwrap_or_else(|| panic!("missing admitted hit {uri}: {answer}"))
+}
+
+fn assert_measured_claims_absent(answer: &Value) {
+    let text = answer.to_string();
+    for withheld in [
+        "measured.md",
+        "measured-child.md",
+        "Measured finding",
+        MEASURED_BODY,
+        MEASURED_CHILD_BODY,
+    ] {
+        assert!(!text.contains(withheld), "withheld material in {answer}");
+    }
+}
+
+#[tokio::test]
+async fn withdrawing_one_native_source_during_embedding_fences_global_and_exact_rankings() {
+    tokio::time::timeout(Duration::from_secs(180), async {
+        let fixture = SimulationFixture::start(true).await;
+        let mesh = &fixture.mesh;
+        let claim = concept_uri("measured.md");
+        let dependent = concept_uri("measured-child.md");
+        let independent = format!("ontology://concepts/{Q}/{}/a25vd2xlZGdl/other-asset.md", revision());
+        let query = json!({"parts":[{"type":"text","text":"selected execution native observation independent history"}],"limit":20});
+        let global = mesh.call("ontology", "search_knowledge", query.clone()).await;
+        let saved_hit = rank_hit(&global, &claim);
+        assert_eq!(saved_hit["title"], "Measured finding");
+        assert!(saved_hit["snippet"].as_str().unwrap().contains(MEASURED_BODY));
+        rank_hit(&global, &dependent);
+        rank_hit(&global, &independent);
+        // Keep the URI received by the caller and the source/graph/page it
+        // opened while all three independent dependencies were authorized.
+        let quoted = saved_hit["uri"].as_str().unwrap();
+        let description = quoted.replacen("ontology://concepts/", "ontology://descriptions/concepts/", 1);
+        let source = quoted.replacen("ontology://concepts/", "ontology://sources/", 1);
+        let original = contents(&read(mesh, quoted).await, quoted);
+        assert_eq!(original["body"], MEASURED_BODY);
+        assert_eq!(original["sources"].as_array().unwrap().len(), 3);
+        assert_eq!(original["sources"][0]["resource"], simulation::EVENT);
+        assert_eq!(original["sources"][1]["resource"], simulation::EVIDENCE);
+        let artifact_uri = format!("artifact://artifacts/{}", artifact::FIRST);
+        assert_eq!(original["sources"][2]["resource"], artifact_uri);
+        let original_graph = contents(&read(mesh, &description).await, &description);
+        assert_eq!(original_graph["@id"], quoted);
+        assert_eq!(original_graph["http://www.w3.org/ns/prov#wasDerivedFrom"].as_array().unwrap().len(), 3);
+        assert_eq!(contents(&read(mesh, &source).await, &source), original["source"]);
+        let first_page = mesh.call("ontology", "relationships", json!({
+            "filters":{"subject":quoted,"direction":"outgoing"},"limit":1
+        })).await;
+        let page = &first_page["result"]["structuredContent"];
+        assert_eq!(page["items"].as_array().unwrap().len(), 1);
+        let cursor = page["nextCursor"].as_str().unwrap();
+
+        // The global call loses only the native event; the exact scoped call
+        // loses only the separate Artifact. This is one authenticated test
+        // caller and mutable synthetic owner admission, not live principals.
+        for (tool, request, withdraw_event) in [
+            ("search_knowledge", query.clone(), true),
+            ("search_domain", json!({"selection":selection(),"query":query.clone()}), false),
+        ] {
+            let before = mesh.call("ontology", tool, request.clone()).await;
+            assert_eq!(rank_hit(&before, quoted), saved_hit);
+            rank_hit(&before, &dependent);
+            fixture.texts.lock().unwrap().clear();
+            fixture.owner.lock().unwrap().reads.clear();
+            fixture.artifact.lock().unwrap().reads.clear();
+            let (entered, resume) = fixture.pause.once_on(MEASURED_BODY);
+            let pending = mesh.call("ontology", tool, request.clone());
+            tokio::pin!(pending);
+            tokio::select! {
+                signal = entered => signal.expect("the actual embedding handler saw the document"),
+                answer = &mut pending => panic!("rank settled before its document reached embedding: {answer}"),
+            }
+            assert!(fixture.texts.lock().unwrap().iter().any(|text| text.contains(MEASURED_BODY)));
+            assert!(fixture.owner.lock().unwrap().reads.iter().any(|read| read == simulation::POINT));
+            assert!(fixture.owner.lock().unwrap().reads.iter().any(|read| read == "run"));
+            assert!(fixture.artifact.lock().unwrap().reads.iter().any(|id| id == artifact::FIRST));
+            if withdraw_event {
+                fixture.owner.lock().unwrap().denied_event = true;
+            } else {
+                fixture.artifact.lock().unwrap().denied = true;
+            }
+            // Reopen the previously quoted exact addresses while that same
+            // rank is still held in Embedding. No cached proof or cursor can
+            // outlive this one withdrawn dependency.
+            for uri in [quoted, description.as_str(), source.as_str(), dependent.as_str()] {
+                let answer = read(mesh, uri).await;
+                assert_eq!(answer["error"]["code"], -32602, "{answer}");
+                assert_eq!(answer["error"]["message"], "The selected concept or source is unavailable.");
+                assert_measured_claims_absent(&answer);
+            }
+            for arguments in [
+                json!({"filters":{"subject":quoted,"direction":"outgoing"},"limit":100}),
+                json!({"filters":{"subject":quoted,"direction":"outgoing"},"limit":1,"cursor":cursor}),
+            ] {
+                let answer = mesh.call("ontology", "relationships", arguments).await;
+                assert_eq!(answer["error"]["code"], -32602, "{answer}");
+                assert_measured_claims_absent(&answer);
+            }
+            let run = mesh.request("sim", "resources/read", json!({"uri":simulation::EVIDENCE})).await;
+            assert_eq!(contents(&run, simulation::EVIDENCE)["run"], simulation::RUN);
+            let event = mesh.request("sim", "resources/read", json!({"uri":simulation::EVENT})).await;
+            let artifact = mesh.request("artifact", "resources/read", json!({"uri":artifact_uri})).await;
+            if withdraw_event {
+                assert_eq!(event["error"]["code"], -32602, "{event}");
+                assert_eq!(event["error"]["message"], "Unavailable");
+                assert_eq!(contents(&artifact, &artifact_uri)["artifact"]["artifactId"], artifact::FIRST);
+            } else {
+                assert_eq!(artifact["error"]["code"], -32602, "{artifact}");
+                assert_eq!(artifact["error"]["message"], "Unavailable");
+                assert_eq!(contents(&event, simulation::EVENT)["entity"], "rover-east");
+            }
+            resume.send(()).expect("release the admitted input batch");
+            let refused = pending.await;
+            if withdraw_event {
+                assert_eq!(refused["result"]["isError"], true, "{refused}");
+                assert_eq!(refused["result"]["content"][0]["text"],
+                    "The complete knowledge search is unavailable. Select a domain and retry the exact scoped search.");
+            } else {
+                assert_eq!(refused["error"]["code"], -32602, "{refused}");
+                assert_eq!(refused["error"]["message"], "The current source changed during the read. Refresh the selection.");
+            }
+            assert!(refused["result"]["structuredContent"].is_null(), "{refused}");
+            assert_measured_claims_absent(&refused);
+
+            fixture.texts.lock().unwrap().clear();
+            let retry = mesh.call("ontology", tool, request.clone()).await;
+            assert_measured_claims_absent(&retry);
+            let still_admitted = if withdraw_event { "artifact.md" } else { "measurement-only.md" };
+            rank_hit(&retry, &concept_uri(still_admitted));
+            rank_hit(&retry, &concept_uri("run-only.md"));
+            assert_ne!(retry["result"]["structuredContent"]["incomplete"], true);
+            {
+                let recorded = fixture.texts.lock().unwrap();
+                assert!(recorded.iter().any(|text| text.contains("Depends only on the selected execution.")));
+                assert!(recorded.iter().all(|text| !text.contains(MEASURED_BODY)
+                    && !text.contains(MEASURED_CHILD_BODY) && !text.contains("Measured finding")));
+            }
+            if withdraw_event {
+                rank_hit(&retry, &independent);
+            } else {
+                let other = mesh.call("ontology", "search_domain", json!({
+                    "selection":{"repository":Q,"revision":revision(),"root":ROOT},"query":query.clone(),"current":true
+                })).await;
+                rank_hit(&other, &independent);
+                assert_measured_claims_absent(&other);
+            }
+            let other = contents(&read(mesh, &independent).await, &independent);
+            assert_eq!(other["source"]["contributor"]["repository"], Q);
+            assert_eq!(other["sources"][0]["artifact"]["resource"], format!("artifact://artifacts/{}", artifact::SECOND));
+
+            fixture.owner.lock().unwrap().denied_event = false;
+            fixture.artifact.lock().unwrap().denied = false;
+            let restored = mesh.call("ontology", tool, request).await;
+            assert_eq!(rank_hit(&restored, quoted), saved_hit);
+            rank_hit(&restored, &dependent);
+            assert_eq!(contents(&read(mesh, quoted).await, quoted), original);
+            assert_eq!(contents(&read(mesh, &description).await, &description), original_graph);
+            assert_eq!(contents(&read(mesh, &source).await, &source), original["source"]);
+            let restored_edges = mesh.call("ontology", "relationships", json!({
+                "filters":{"subject":quoted,"direction":"outgoing"},"limit":100
+            })).await;
+            let items = restored_edges["result"]["structuredContent"]["items"].as_array().unwrap();
+            assert_eq!(items.len(), 3);
+            for resource in [simulation::EVENT, simulation::EVIDENCE, artifact_uri.as_str()] {
+                assert!(items.iter().any(|edge| edge["object"]["@id"] == resource));
+            }
+        }
+    }).await.expect("bounded two-authority snapshot withdrawal fixture");
 }
 
 #[tokio::test]
