@@ -193,7 +193,6 @@ static ROUTES: LazyLock<Routes<OntologyMcp>> = LazyLock::new(|| {
                 SearchDomain::TOOL,
                 ReviewBundle::TOOL,
                 CompareConcept::TOOL,
-                PrepareConcept::TOOL,
             ],
             &[UiVisibility::Model, UiVisibility::App],
         )

@@ -526,7 +526,8 @@ any matching class or declaring scope falls outside that profile,
 report an unsupported resolution for the matching set. Keep the full
 record readable. Do not mint aliases or silently drop a candidate.
 
-The review App accepts a selected Sim evidence address and shows the
+The review App opens a checked native evidence citation or linked world class
+and shows the
 world separately from current domains. Let a person follow the imports,
 inspect a class and its instances, and check who occupies the roles in
 each relationship. Keep qualified identities visible for duplicate
@@ -555,10 +556,9 @@ the target and citations, display the source difference and retain unknown
 fields. New hypotheses start as drafts. An unsupported assertion cannot
 be accepted as a verified result.
 
-The App selects a domain and a proposed revision, shows current and
-proposed definitions side by side and links to the actual evidence. A
-prepared edit is a reviewable OKF file for a normal Lore workspace. A
-contributor pushes the proposal with their own Lore rights. Publication
+The read-only App shows admitted definitions and their actual evidence.
+An agent prepares a reviewable OKF file for a normal Lore workspace.
+A contributor reviews and pushes the proposal with their own Lore rights. Publication
 is an explicit change to the domain's default branch by an authorized
 publisher. Recheck the base and source grants before accepting the
 revision. A concurrent change requires a fresh comparison. Corrections and
@@ -584,14 +584,55 @@ are selected. A long revision or path must wrap on a narrow display.
 Link the concept resolver to this App using its standard MCP Apps tool
 metadata. This gives the live catalog an independently discoverable
 destination whenever the resolver and the App are both available.
-The App initializes from a paged domain resource. It can show one
-domain's concepts, resolve a specific term, inspect its directed evidence
-and compare exact revisions. A person can enter a native repository and
-revision to review material that has not been published. Indicate which
-revision is selected and distinguish a proposed revision from the current
-default branch. An explicit search can rank the permitted concepts from
-the selected domain. Changing domains clears previous results, comparisons
-and drafts. Ignore late replies to a superseded selection.
+The App initializes from a paged domain resource and presents the readable
+current publishers and their admitted definition hierarchy in one navigation
+pane. Collapse this pane behind a labeled browse control on narrow displays
+so the selected concept is immediately visible. Keep search and secondary
+review filters available in an expandable section. Select the first publisher on
+an initial page automatically, using the directory order, unless an explicit
+selection arrived. Keep navigation interactive while the selected bundle
+loads. Display its admitted named concepts, counts, and incomplete state
+before any definition is requested. Automatically open just the first
+Concept, or the first admitted record when no Concept is present. Manual
+navigation always supersedes this read. A selected definition is the focus
+of a directional relationship map with incoming and outgoing branches.
+Group statements by exact endpoint separately in each direction, retain
+every predicate and exact statement, and expand only when the distinct
+neighbor count requires it. Use directional curves and type-specific
+glyphs, with keyboard and pointer focus following the same admitted nodes.
+A neighbor history stays within the selected exact revision and is cleared
+or rechecked with its authorization. Use the authorized adjacency page only.
+Show the authored definition and
+evidence alongside the map. No automatic cross-publisher or per-neighbor
+fan-out. Exact paths,
+addresses, source receipts and original markup remain available in disclosures.
+Use inert text and only supported native reads or host navigation.
+
+The App is read-only. Agents use the preparation and comparison tools and
+Lore's ordinary editing, review and publication workflow. Remove the App UI
+association from draft preparation. Do not ask a reader to type repository
+IDs, revisions, paths or native resource addresses, and do not provide an
+editing or preparation form. Open exact revision review from explicitly
+supplied supported host tool input, checking the resulting owner selection.
+A linked comparison may use its exact typed host input. Resolve a linked
+concept through the native operation and check the resulting readable record
+and bundle before displaying it. The current directory describes only opted-in
+publishers; it does not enumerate their working branches. A private revision
+is reachable from its admitted exact review context. A retained-world view can
+be opened from a checked native execution or observation citation. Recheck its
+explicit native world identity as before. A failed context or selection
+clears its dependent material. Ignore late replies to a superseded selection,
+including when initialization or an automatic read overlaps manual navigation.
+
+Use the optional host App location bridge for exact definition bookmarks. A
+flat location accepts the exact concept resource, the repository, revision
+and root selection, or both when they agree. Reject malformed and mixed
+locations. Read the native resource and its exact admitted bundle afresh.
+An explicit selection from the current bundle or its graph may push the
+checked exact address. Loading an initial or restored location never pushes
+another entry. Returning to the empty location reopens current discovery.
+Bookmarks do not make an exact revision current or extend a grant. Hosts
+without the location bridge retain the authorized in-view neighbor history.
 
 Keep the ordinary all-concepts view. A review queue filters only the
 summaries already admitted in the selected bundle. Group by authored
@@ -610,12 +651,12 @@ Render their authored text, lifecycle, trust, freshness, scope and evidence
 side by side using the inert revision-comparison cards. Keep this distinct
 from comparing one path across two revisions. No interpretation of which
 claim is true or proposal to publish follows automatically. Filtering and
-reading claims does not change unsent edits. Invalidate the comparison on
+reading claims are read-only actions. Invalidate the comparison on
 any change of subject, bundle, filter or other claim and on a fresh access
 check. If only the second claim becomes unavailable, discard its previously
 visible summary and matching results, mark the selection incomplete and
 ask for refresh while keeping independently readable material. A failure
-of the selected claim clears its material and dependent edits promptly,
+of the selected claim clears its material promptly,
 even while the other read is outstanding. A failed secondary read must
 not cancel the current recheck of the selected claim.
 
@@ -630,15 +671,11 @@ edges readable as text in the App, including further relationship pages.
 Clear selected material if a read or traversal fails, and reconcile the
 displayed selection on refresh or return to the App. Never embed external content from a concept.
 
-A contribution starts with a target path, exact base and intended
-change. Gather the text, evidence, limitations and any disconfirming
-test. Resolve sources under current access, derive their addresses
-and show a preview of the new or amended file. Give the contributor
-selectable OKF text, its destination and the checked base for their
-Lore workspace. Preparing or comparing this text writes nothing. Use
-the publisher's normal Lore review and push to make a draft available
-to a second reader or to publish it. Refresh from the actual revision
-after a push. Never report an edit as published from a preview alone.
+A contribution starts in the agent's tool workflow with a target path,
+exact base and intended change. The agent may prepare one checked file for
+an ordinary Lore workspace. The App never prepares, edits, stages, downloads
+or publishes a contribution. Its linked review of an existing revision and
+read-only comparison keep publication and authority separate.
 
 ### Reviewing a change
 
@@ -673,18 +710,13 @@ an edit that reorders the citations.
 People and agents may supply a source locator without inventing a
 footnote ID. Reuse the admitted file's ID for the same source or derive
 a stable ID from the locator. Preserve an explicit, unambiguous ID.
-Show the resulting citations in the preview. Make a selected concept
-available as a citation without asking the user to reconstruct its URI.
-Preparing an amendment keeps existing citations. Explain this when
-collecting additional sources.
+Return the resulting citations in the tool preview. Preparing an amendment
+keeps existing citations. A selected App record exposes its native address
+for review through the admitted read-only navigation.
 
-Keep unsent edits in memory during an automatic focus refresh when
-the same base and dependencies remain admitted. Invalidate old
-comparisons and checked previews immediately. Before restoring any
-prefilled content or reference, confirm that its source is still
-admitted. Never persist a scratch draft to browser storage. Discard it
-on a domain change, loss of access or changed base. Tell the contributor
-when the selected base changed and a fresh review is needed.
+On focus refresh, re-admit the displayed current or exact bundle and the
+selected record. Clear stale comparisons and material immediately and preserve
+only the still-admitted selection. Do not persist App state to browser storage.
 
 Generate draft files for concepts, hypotheses, findings, feedback and
 corrections. An authored finding must identify its evidence. Feedback

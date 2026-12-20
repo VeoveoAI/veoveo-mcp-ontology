@@ -110,8 +110,18 @@ mod tests {
             "Instances of these entities",
             "Involved facts",
             "Raw verified world record",
+            "Directed relationship map",
+            "veoveoApp.onToolInput",
         ] {
             assert!(html.as_str().contains(fragment), "{fragment}");
+        }
+        for authoring in [
+            "prepare_concept",
+            "draft-form",
+            "id=\"historical\"",
+            "id=\"resolve-value\"",
+        ] {
+            assert!(!DOCUMENT.contains(authoring), "{authoring}");
         }
         assert!(!has_resource_markup(html.as_str()));
         for remote in ["import ", "fetch("] {

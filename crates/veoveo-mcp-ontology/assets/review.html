@@ -5,175 +5,249 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ontology</title>
 <style>
-:root{color-scheme:light dark;font-family:var(--font-sans,system-ui,sans-serif);font-size:14px;--bg:var(--color-background-primary,light-dark(#fff,#12151a));--panel:var(--color-background-secondary,light-dark(#f7f8fa,#191d24));--fg:var(--color-text-primary,light-dark(#20242b,#e6e9ee));--line:var(--color-border-primary,light-dark(#d6d9dd,#353a44));--muted:var(--color-text-secondary,light-dark(#59636d,#b8bfca));--accent:var(--color-text-info,light-dark(#075a76,#8cd8e8));background:var(--bg);color:var(--fg)}
-:root[data-theme=light]{color-scheme:light}
-:root[data-theme=dark]{color-scheme:dark}
+:root {
+  color-scheme:light dark;font:14px var(--font-sans,system-ui,sans-serif);
+  --bg:var(--color-background-primary,light-dark(#fff,#15171c));
+  --panel:var(--color-background-secondary,light-dark(#f6f7fa,#1b1f26));
+  --fg:var(--color-text-primary,light-dark(#202630,#eceff5));
+  --line:var(--color-border-primary,light-dark(#e0e4ec,#343a45));
+  --muted:var(--color-text-secondary,light-dark(#5f6979,#b6becb));
+  --accent:var(--color-text-info,light-dark(#156b7c,#8cd4e2));
+  --metric:light-dark(#236da4,#8eb8fa);--computation:light-dark(#087c68,#85d6bb);
+  --evidence:light-dark(#8c5c23,#e6bb83);--source:light-dark(#7255a8,#bcabf1);
+  --claim:light-dark(#9b5064,#e0a5b8);
+  --wash:color-mix(in srgb,var(--accent) 10%,var(--bg));background:var(--bg);color:var(--fg)
+}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box}
-body{margin:0;padding:16px}
-main{max-width:1380px;margin:auto}
-h1,h2,h3,p{margin:0 0 8px}
-h1{font-size:24px}
-h2{font-size:18px}
-h3{font-size:14px}
-button,input,select,textarea{font:inherit;color:inherit}
-button{border:1px solid var(--line);background:var(--bg);padding:7px 10px;border-radius:7px;cursor:pointer;text-align:left;overflow-wrap:anywhere}
-button:hover:not(:disabled),button:focus-visible{border-color:var(--accent)}
+body{margin:0;padding:20px 24px}
+main{max-width:1680px;margin:auto}
+h1,h2,h3,h4,p{margin:0 0 8px}
+h1{font-size:25px;letter-spacing:-.045em;line-height:1.2}
+h2{font-size:20px;letter-spacing:-.035em}
+h3{font-size:15px}h4{font-size:12px}
+button,input,select{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--bg);padding:8px 12px;border-radius:7px;cursor:pointer;text-align:left;overflow-wrap:anywhere}
+button:hover:not(:disabled){border-color:var(--accent);background:var(--wash)}
+button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button:disabled{opacity:.5;cursor:default}
-input,select,textarea{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:8px;min-width:0;width:100%}
-textarea{resize:vertical}
-.revision-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.revision-comparison article{padding:10px;border:1px solid var(--line);border-radius:8px;min-width:0;margin:0}
+input,select{border:1px solid var(--line);background:var(--bg);border-radius:7px;padding:8px;min-width:0;width:100%}
 label{display:grid;gap:5px;font-size:12px;color:var(--muted)}
 header,.heading,.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-header{justify-content:space-between;margin-bottom:16px}
-.header-copy{max-width:700px}
+header{justify-content:space-between;margin-bottom:20px;padding-bottom:13px;border-bottom:1px solid var(--line);flex-wrap:nowrap}
+.header-copy{min-width:0}.header-copy h1{margin-bottom:0}
+.header-controls{display:flex;gap:8px;align-items:center;flex-shrink:0}
+.header-copy p{margin:5px 0 0}
+#browse-toggle{display:none}
 .muted,.status{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
-.workspace{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:16px}
-.panel{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--panel);min-width:0}
-.list{display:grid;gap:7px;margin:10px 0}
-.list button{text-align:left;display:grid;gap:5px}
-.list button[aria-current=true]{border-color:var(--accent);box-shadow:inset 3px 0 var(--accent)}
+.status:empty{display:none}
+.workspace{display:grid;grid-template-columns:minmax(200px,250px) minmax(0,1fr);gap:26px;align-items:start}
+.browse-panel{min-width:0;border-right:1px solid var(--line);padding-right:18px}
+.browse-label{color:var(--muted);font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.1em;margin-bottom:7px}
+.publisher-nav{margin-bottom:16px}
+.publisher-nav .list{gap:3px;margin:0}
+.list{display:grid;gap:5px;margin:8px 0}
+.list button{display:grid;gap:3px;text-align:left;width:100%;min-width:0}
+.list button[aria-current=true]{border-color:transparent;color:var(--fg);background:var(--wash);box-shadow:inset 3px 0 var(--accent)}
 .list button span{font-size:12px;color:var(--muted)}
+.publisher-row{padding:9px 9px 9px 12px;grid-template-columns:1fr auto;border-color:transparent;background:transparent}
+.publisher-row strong,.publisher-row span{grid-column:1}
+.publisher-row::after{content:"›";grid-column:2;grid-row:1/3;align-self:center;color:var(--muted);font-size:18px}
+.publisher-row strong{font-size:13px;font-weight:650;overflow-wrap:anywhere}
+.publisher-row[aria-current=true]::after{color:var(--accent)}
+#publisher-paging{margin-top:6px}
+#publisher-paging button{padding:5px 8px;font-size:12px}
+.primary{border-color:var(--accent);color:var(--accent);background:var(--wash);font-weight:600}
+.explorer{min-width:0}
+.domain-heading{display:flex;align-items:baseline;gap:8px 16px;flex-wrap:wrap;margin:0 0 18px;padding:2px 0;min-width:0}
+.domain-heading h2{font-size:13px;color:var(--muted);font-weight:650;margin:0;overflow-wrap:anywhere}
+.domain-heading p{font-size:12px;margin:0}
+.domain-heading details{width:100%;font-size:12px}.domain-heading details summary{font-size:12px}
+.concept-nav{padding-top:13px;border-top:1px solid var(--line);min-width:0}
+.concept-nav h2{font-size:15px;margin:0}
+.concept-heading{display:grid;gap:4px}
+.concept-heading p{font-size:11px;margin:0}
+.browse-filters{margin:9px 0 11px;padding:6px 0}
+.browse-filters summary{font-size:12px}
+.queue-controls{display:grid;gap:8px;margin:8px 0}
+.collection-tabs{display:flex;gap:4px;flex-wrap:wrap}
+.collection-tabs button{width:auto;flex:0 0 auto;padding:5px 8px;font-size:12px;border-radius:14px;border-color:transparent;background:var(--panel)}
+.collection-tabs button[aria-pressed=true]{background:var(--wash);border-color:var(--accent);color:var(--accent);font-weight:650}
+.concept-group{margin:13px 0 4px;color:var(--muted);font-weight:650;letter-spacing:.035em}
+.folder-group{display:grid;gap:3px;padding-left:9px;margin:2px 0 5px 7px;border-left:1px solid var(--line)}
+.folder-label{font-size:11px;font-weight:600;letter-spacing:.025em;color:var(--muted);margin:3px 0 2px}
+.folder-label::before{content:"⌞ ";color:var(--accent)}
+.concept-row{padding:8px 7px 8px 10px;border-color:transparent;background:transparent;grid-template-columns:18px minmax(0,1fr)}
+.concept-row .nav-glyph{grid-column:1;grid-row:1/3;align-self:center}
+.concept-row strong,.concept-row span:not(.nav-glyph){grid-column:2}
+.concept-row strong{font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.concept-row span{line-height:1.2}
+.concept-row:hover:not(:disabled){border-color:transparent}
 form{display:grid;gap:9px;margin:10px 0}
-.review-grid{display:grid;grid-template-columns:minmax(210px,290px) minmax(0,1fr);gap:14px;margin-top:12px}
-.queue-controls{display:grid;gap:8px;margin-bottom:8px}
 .detail{min-width:0}
+.record-heading{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.record-heading h2{margin:0}
+.detail-title{font-size:32px;font-weight:710;letter-spacing:-.045em;line-height:1.12;overflow-wrap:anywhere}
+.graph-back{font-size:12px;color:var(--accent);padding:6px 9px;background:transparent}
+.pill{display:inline-block;padding:3px 0;color:var(--muted);font-size:12px;white-space:normal}
+.pill.kind{color:var(--accent);font-weight:650}
+.pill+.pill::before{content:"·";color:var(--muted);margin:0 7px 0 3px}
+.tag-row{display:flex;flex-wrap:wrap;gap:2px;margin-bottom:9px}
+.record-summary{font-size:15px;line-height:1.5;margin:8px 0}
+.definition-prose{font-size:14px;line-height:1.65;overflow-wrap:anywhere;max-width:88ch}
+.definition-prose p{white-space:pre-wrap;margin:0 0 10px}
+.definition-prose h3{margin:13px 0 6px}.definition-prose>h3:first-child{margin-top:0}
+.definition-prose li{margin:4px 0}
+.definition-prose ul,.definition-prose ol{padding-inline-start:21px;margin:6px 0 12px}
+.definition-prose blockquote{margin:10px 0;padding:4px 12px;border-left:2px solid var(--line);color:var(--muted);white-space:pre-wrap}
+.graph-section{position:relative;margin:16px 0 20px}
+.section-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.section-heading h3{font-size:15px;margin:0}
+.graph-open{font-size:12px;color:var(--accent);background:transparent;border-color:transparent;padding:5px 0}
+.graph-open:hover:not(:disabled){border-color:transparent;text-decoration:underline;background:transparent}
+.graph-surface{margin-top:10px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.graph-canvas{position:relative;overflow:hidden;padding:14px 13px 15px;min-height:240px;
+  background:radial-gradient(ellipse at center,var(--wash),transparent 70%),radial-gradient(circle,color-mix(in srgb,var(--muted) 19%,transparent) 0.8px,transparent 1px);
+  background-size:auto,18px 18px;background-position:center;border-radius:6px}
+.graph-canvas .graph-drawing{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:0}
+.graph-lanes{display:grid;grid-template-columns:minmax(0,1fr) minmax(128px,.66fr) minmax(0,1fr);gap:clamp(12px,3vw,42px);align-items:center;position:relative;z-index:1}
+.graph-lane{min-width:0;display:grid;gap:6px;position:relative}
+.graph-lane h4{font-size:12px;color:var(--muted);font-weight:600;text-align:center;margin:0 0 6px}
+.graph-lane h4 strong{display:block;color:var(--fg);font-size:13px;margin-bottom:2px}
+.graph-lane-body{display:grid;gap:9px;position:relative;min-width:0}
+.graph-center{display:grid;place-items:center;min-width:0;position:relative}
+.graph-root{display:grid;justify-items:center;gap:7px;width:100%;max-width:180px;padding:20px 10px;text-align:center;
+  background:var(--bg);border:1.5px solid var(--node-color,var(--accent));box-shadow:0 0 0 6px color-mix(in srgb,var(--node-color,var(--accent)) 9%,transparent);
+  border-radius:18px;overflow-wrap:anywhere;font-size:16px;font-weight:700}
+.graph-root .graph-glyph{width:32px;height:32px;font-size:19px}
+.graph-root small{color:var(--muted);font-size:11px;font-weight:500}
+.graph-branch{display:grid;align-items:center;min-width:0;gap:8px}
+.graph-branch.incoming{grid-template-columns:minmax(0,1fr) max-content}
+.graph-branch.outgoing{grid-template-columns:max-content minmax(0,1fr)}
+.graph-node{border:1px solid transparent;border-radius:8px;background:color-mix(in srgb,var(--bg) 91%,transparent);
+  padding:8px 7px;min-width:0;display:grid;grid-template-columns:24px minmax(0,1fr);gap:2px 7px;text-align:left;overflow-wrap:anywhere;font-weight:630;font-size:12px}
+.graph-node .graph-glyph{grid-column:1;grid-row:1/3;align-self:center}
+.graph-node strong,.graph-node small{grid-column:2}
+.graph-node strong{font-weight:650;line-height:1.3}.graph-node small{color:var(--muted);font-size:10px;font-weight:500;line-height:1.25}
+.graph-node:hover:not(:disabled),.graph-node:focus-visible,.graph-branch.active .graph-node{border-color:var(--node-color,var(--accent));background:color-mix(in srgb,var(--node-color,var(--accent)) 10%,var(--bg))}
+.graph-glyph,.nav-glyph,.legend-dot{--node-color:var(--accent);display:inline-grid;place-items:center;color:var(--node-color);background:color-mix(in srgb,var(--node-color) 13%,var(--bg));border:1px solid color-mix(in srgb,var(--node-color) 45%,transparent);border-radius:50%;font-weight:700}
+.graph-glyph{width:24px;height:24px;font-size:14px}.nav-glyph{width:17px;height:17px;font-size:11px}.legend-dot{width:16px;height:16px;font-size:10px}
+.graph-type-metric{--node-color:var(--metric)}.graph-type-computation{--node-color:var(--computation)}
+.graph-type-evidence{--node-color:var(--evidence)}.graph-type-source{--node-color:var(--source)}.graph-type-claim{--node-color:var(--claim)}.graph-type-other{--node-color:var(--muted)}
+.graph-node.graph-type-metric,.graph-root.graph-type-metric{--node-color:var(--metric)}
+.graph-predicates{display:grid;gap:5px;max-width:90px;min-width:0;position:relative;z-index:2}
+.graph-predicate{display:block;background:var(--bg);border-radius:10px;padding:3px 6px;font-size:10px;line-height:1.14;color:var(--muted);outline:1px solid color-mix(in srgb,var(--line) 60%,transparent);overflow-wrap:break-word;text-align:center}
+.graph-predicate.derived{color:var(--source)}.graph-predicate.replaced{color:var(--claim)}
+.graph-path{fill:none;stroke:var(--accent);stroke-width:1.2;opacity:.56;transition:opacity .12s,stroke-width .12s}
+.graph-path.derived{stroke:var(--source);stroke-dasharray:4 3}
+.graph-path.replaced{stroke:var(--claim)}
+.graph-path.related{stroke:var(--muted)}
+.graph-canvas.highlighting .graph-path{opacity:.15}
+.graph-canvas.highlighting .graph-path.active{opacity:1;stroke-width:2.15}
+.graph-arrow{fill:var(--accent)}.graph-arrow.derived{fill:var(--source)}.graph-arrow.replaced{fill:var(--claim)}.graph-arrow.related{fill:var(--muted)}
+.graph-more{font-size:12px;text-align:center;padding:6px;margin:3px 0;background:transparent}
+.graph-empty{color:var(--muted);font-size:12px;text-align:center}
+.graph-caption{display:flex;justify-content:center;gap:10px 14px;flex-wrap:wrap;padding:12px 8px;margin:0;color:var(--muted);font-size:11px}
+.graph-caption span{display:inline-flex;align-items:center;gap:4px}
+.graph-evidence-list{margin-top:10px}
+.evidence-list{display:grid;gap:8px;max-width:96ch}
+.evidence-card{padding:8px 12px;border-left:2px solid var(--evidence);min-width:0}
+.evidence-card p{line-height:1.4}.evidence-card details{margin-top:7px}
+.revision-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.revision-comparison article{padding:12px;border-left:2px solid var(--line);min-width:0;margin:0}
+.subsection{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
 .uri,pre{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;overflow-wrap:anywhere;white-space:pre-wrap;word-break:break-word}
-.uri{color:var(--muted);margin:8px 0}
-pre{background:var(--bg);border:1px solid var(--line);padding:12px;border-radius:7px}
-section+section,article+article{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
-summary{cursor:pointer}
-.pill{display:inline-block;border:1px solid var(--line);padding:4px 8px;border-radius:99px;font-size:12px}
-.primary{border-color:var(--accent);color:var(--accent)}
+.uri{color:var(--muted);margin:8px 0}pre{background:var(--panel);border-radius:7px;padding:10px;margin:8px 0}
+summary{cursor:pointer;color:var(--accent);font-size:13px;font-weight:600}
+details{min-width:0}details[open]>summary{margin-bottom:6px}
+.count-strip{display:flex;flex-wrap:wrap;gap:8px 12px;margin:8px 0}
+.count-strip span{color:var(--muted);font-size:12px}
+.loading-block,.empty-state{padding:20px 12px;color:var(--muted);border:1px dashed var(--line);border-radius:10px;min-height:100px;line-height:1.55}
 .world-row{display:grid;gap:5px;padding:8px 0;border-bottom:1px solid var(--line);min-width:0}
-.world-row button{width:100%}
-.world-row .uri{margin:0}
+.world-row button{width:100%}.world-row .uri{margin:0}
 .world-list{display:grid;gap:6px;margin:8px 0 14px;min-width:0}
 [hidden]{display:none!important}
-@media(max-width:820px){.workspace,.review-grid,.revision-comparison{grid-template-columns:minmax(0,1fr)}body{padding:10px}}
+@media(max-width:1100px){
+  body{padding:16px}.workspace{grid-template-columns:minmax(182px,210px) minmax(0,1fr);gap:18px}
+  .browse-panel{padding-right:12px}.graph-lanes{gap:13px;grid-template-columns:minmax(0,1fr) minmax(92px,.55fr) minmax(0,1fr)}
+  .graph-branch{gap:4px}.graph-predicates{min-width:72px;max-width:86px}.graph-predicate{font-size:10px;padding:3px 4px}.graph-node{padding:6px 4px;gap:3px;grid-template-columns:18px minmax(0,1fr)}
+  .graph-node .graph-glyph{width:18px;height:18px;font-size:11px}
+}
+@media(max-width:740px){
+  body{padding:12px}header{margin-bottom:12px;padding-bottom:10px}.header-copy p{display:none}h1{font-size:22px}
+  #browse-toggle{display:inline-block;border-color:var(--accent);color:var(--accent);padding:7px 10px}
+  #refresh{font-size:12px;padding:7px 9px}
+  .workspace,.revision-comparison{grid-template-columns:minmax(0,1fr);gap:0}
+  .browse-panel{display:none;border-right:0;border-bottom:1px solid var(--line);padding:0 0 12px;margin:0 0 12px}
+  .browse-panel.drawer-open{display:block}.publisher-nav{margin-bottom:8px}
+  .concept-nav .list{max-height:280px;overflow:auto}
+  .domain-heading{margin-bottom:10px;gap:3px 10px}.domain-heading h2{font-size:12px}
+  .domain-heading p{font-size:11px}.domain-heading details summary{font-size:11px}
+  .detail-title{font-size:27px}.graph-section{margin:10px 0 14px}.tag-row{margin-bottom:4px}
+  .graph-canvas{padding:9px 8px 12px;min-height:220px}
+  .graph-lanes{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 28px;align-items:start}
+  .graph-center{grid-row:1;grid-column:1/3}.graph-root{max-width:165px;padding:9px 8px;border-radius:13px;font-size:14px;gap:3px}
+  .graph-root .graph-glyph{width:23px;height:23px;font-size:13px}.graph-root small{font-size:10px}
+  .graph-lane.incoming{grid-row:2;grid-column:1}.graph-lane.outgoing{grid-row:2;grid-column:2}
+  .graph-lane h4{margin-bottom:3px;font-size:10px}.graph-lane h4 strong{font-size:12px}
+  .graph-branch.incoming,.graph-branch.outgoing{grid-template-columns:minmax(0,1fr);gap:3px;position:relative;background:color-mix(in srgb,var(--bg) 85%,transparent);border-radius:7px;padding:3px}
+  .graph-branch .graph-node{grid-row:1;grid-column:1;padding:4px 2px;background:transparent;font-size:11px}
+  .graph-predicates{grid-row:2;grid-column:1;display:flex;flex-wrap:wrap;gap:3px;min-width:0;max-width:none;padding-left:2px}
+  .graph-predicate{font-size:9px;padding:2px 4px}
+  .graph-lane-body{gap:6px}.graph-caption{gap:6px 10px;padding:9px 0;font-size:10px}
+}
+@media(prefers-reduced-motion:reduce){.graph-path{transition:none}}
 </style>
 </head>
 <body>
 <main>
-<header><div class="header-copy"><h1>Ontology</h1><p class="muted">Review publisher-owned definitions, exact revisions and retained worlds.</p></div><button id="refresh">Refresh domains</button></header>
+<header><div class="header-copy"><h1>Ontology</h1><p class="muted">Explore definitions, relationships and evidence.</p></div>
+  <div class="header-controls"><button id="browse-toggle" aria-label="Browse publishers and definitions" aria-expanded="false" aria-controls="browse-panel">Browse</button><button id="refresh">Refresh</button></div>
+</header>
 <p id="status" class="status" role="status">Connecting to the host…</p>
 <div class="workspace">
-<aside class="panel">
-  <h2>Current domains</h2>
-  <div id="domains" class="list"></div>
-  <div class="controls"><button id="prev" disabled>Previous</button><button id="next" disabled>Next</button></div>
-  <section>
-   <h3>Review an exact revision</h3>
-   <form id="historical">
-    <label>Repository ID<input id="repository" required autocomplete="off"></label>
-    <label>Revision<input id="revision" required autocomplete="off"></label>
-    <label>Bundle root<input id="root" value="knowledge" autocomplete="off"></label>
-    <button class="primary" type="submit">Open revision</button>
-   </form>
-  </section>
-  <section>
-    <h3>Inspect a retained world</h3>
-    <form id="world-form">
-      <label>Sim evidence URI<input id="world-evidence" required autocomplete="off" placeholder="sim://runs/…/evidence"></label>
-      <button class="primary">Open retained world</button>
-    </form>
-  </section>
+<aside id="browse-panel" class="browse-panel" aria-label="Browse ontology">
+  <div class="publisher-nav"><h2 class="browse-label">Publishers</h2><p id="domain-count" class="muted" role="status"></p>
+    <nav id="domains" class="list" aria-label="Publisher list"></nav>
+    <div id="publisher-paging" class="controls" hidden><button id="prev" disabled>Previous</button><button id="next" disabled>Next</button></div>
+  </div>
+  <nav id="concept-nav" class="concept-nav" aria-label="Definitions" hidden>
+    <div class="concept-heading"><h2>Definitions</h2><p id="queue-summary" class="muted" role="status"></p></div>
+    <details class="browse-filters"><summary>Find &amp; filter</summary>
+      <div class="queue-controls"><label>Filter names<input id="filter" autocomplete="off" placeholder="Find a definition"></label>
+        <div id="queue-mode" class="collection-tabs" role="group" aria-label="Collection"></div>
+        <select id="queue-kind" aria-label="Authored type"><option value="">All authored types</option></select>
+      </div>
+      <details><summary>Search meaning in this revision</summary><form id="search-form"><label>Search definitions<input id="search-text" required autocomplete="off"></label><button>Search</button></form>
+        <p id="search-status" class="muted" role="status"></p><div id="matches" class="list"></div></details>
+    </details>
+    <div id="concepts" class="list"></div>
+  </nav>
 </aside>
-<section class="panel" aria-label="Selected domain or retained world">
-  <h2 id="domain-title">Select a domain</h2>
-  <p id="domain-pin" class="uri"></p>
-  <p id="domain-state" class="muted" role="status">Select a current publisher or enter an exact revision.</p>
+<section class="explorer" aria-label="Knowledge explorer">
+  <div class="domain-heading"><h2 id="domain-title">Explore knowledge</h2>
+    <p id="domain-state" class="muted" role="status">Reading the authorized publisher directory…</p>
+    <details id="domain-technical" hidden><summary>Exact domain revision</summary><p id="domain-pin" class="uri"></p></details>
+  </div>
+  <div id="empty-explorer" class="empty-state"><h3>Browse the current knowledge</h3><p class="muted">Select a publisher to see its readable definitions and their evidence.</p></div>
   <div id="retained-world" hidden>
     <div id="world-summary"></div>
-    <section>
-      <h3>Classes and instances</h3>
-      <label>Qualified class<select id="world-class"></select></label>
-      <div id="world-class-detail"></div>
-      <div id="world-participant-detail" aria-live="polite"></div>
-      <form id="world-resolve">
-        <label>Resolve class by local name<input id="world-name" required autocomplete="off"></label>
-        <label>Declaring scope<select id="world-scope"><option value="">All scopes</option></select></label>
-        <button>Find class</button>
-      </form>
-      <div id="world-matches" aria-live="polite"></div>
-    </section>
-    <section>
-      <h3>Relationship facts</h3>
-      <label>Qualified relationship<select id="world-relationship"></select></label>
-      <div id="world-facts"></div>
-    </section>
+    <section class="subsection"><h3>Classes and instances</h3>
+      <label>Class<select id="world-class"></select></label>
+      <div id="world-class-detail"></div><div id="world-participant-detail" aria-live="polite"></div>
+      <details><summary>Find class by name</summary><form id="world-resolve"><label>Class name<input id="world-name" required autocomplete="off"></label>
+      <label>Declaring scope<select id="world-scope"><option value="">All scopes</option></select></label><button>Find class</button></form>
+      <div id="world-matches" aria-live="polite"></div></details>
+    </section><section class="subsection"><h3>Relationship facts</h3><label>Relationship<select id="world-relationship"></select></label><div id="world-facts"></div></section>
   </div>
-  <div id="review" hidden>
-    <div class="review-grid">
-      <div><h3>Concepts</h3>
-        <div class="queue-controls">
-          <label>Review view<select id="queue-mode">
-            <option value="all">All concepts</option>
-            <option value="review">Review queue</option>
-            <option value="drafts">Drafts</option>
-            <option value="stale">Stale</option>
-            <option value="feedback">Feedback</option>
-          </select></label>
-          <label>Authored type<select id="queue-kind"><option value="">All types</option></select></label>
-          <label>Filter names<input id="filter" autocomplete="off"></label>
-        </div>
-        <p id="queue-summary" class="muted" role="status"></p>
-        <div id="concepts" class="list"></div>
-        <form id="resolve-form">
-          <label>Resolve<select id="resolve-kind"><option value="label">Label</option><option value="term">Qualified term</option></select></label>
-          <input id="resolve-value" aria-label="Term or label" autocomplete="off" required>
-          <button>Find exact definition</button>
-        </form>
-        <form id="search-form">
-          <label>Search this revision<input id="search-text" required autocomplete="off"></label>
-          <button>Search meaning and words</button>
-        </form>
-        <p id="search-status" class="muted" role="status"></p>
-        <div id="matches" class="list"></div>
-      </div>
-      <div class="detail"><div id="detail" aria-live="polite"><p class="muted">Open a concept to review its source.</p></div>
-      <section id="claim-review" aria-labelledby="claim-heading" hidden>
-        <h2 id="claim-heading">Compare claims</h2>
-        <p class="muted">Review two different files in this exact revision, including authored status, trust and citations.</p>
-        <form id="claim-compare-form">
-          <label>Other visible claim<select id="claim-peer" required><option value="">Choose a claim</option></select></label>
-          <button id="claim-compare" disabled>Compare claims</button>
-        </form>
-        <div id="claim-comparison" aria-live="polite"></div>
-      </section>
-      <section id="authoring">
-        <h2>Review a revision change</h2>
-        <form id="compare-form">
-          <label>Concept path<input id="compare-path" required autocomplete="off"></label>
-          <label>Proposed exact revision<input id="proposed-revision" required autocomplete="off"></label>
-          <button>Compare with selected revision</button>
-        </form>
-        <div id="comparison" aria-live="polite"></div>
-        <h2>Prepare a draft</h2>
-        <p class="muted">Prepare one OKF file for your Lore workspace. The server will check its base and sources and return a preview for review.</p>
-        <form id="draft-form">
-          <div class="controls"><button id="new-draft" type="button">New draft</button><button id="amend-draft" type="button" disabled>Use selected concept</button></div>
-          <label>Change<select id="draft-change"><option value="create">Create</option><option value="amend">Amend existing file</option></select></label>
-          <label>Base branch<select id="draft-branch-mode"><option value="publisher_current">Current publisher default</option><option value="working_branch">Named working branch</option></select></label>
-          <label>Working branch<input id="draft-branch" autocomplete="off"></label>
-          <label>Destination path<input id="draft-path" required autocomplete="off"></label>
-          <label>Type<input id="draft-kind" value="Hypothesis" required autocomplete="off"></label>
-          <label>Title<input id="draft-title" required autocomplete="off"></label>
-          <label>Summary<input id="draft-description" autocomplete="off"></label>
-          <label>Body and limitations<textarea id="draft-body" rows="8" required></textarea></label>
-          <label>Sources (one locator per line, or optional ID | locator)<textarea id="draft-sources" rows="4"></textarea></label>
-          <p class="muted">New sources receive stable IDs. Existing citations stay unless their file is edited in Lore.</p>
-          <div class="controls"><button id="draft-cite" type="button" disabled>Add selected concept as a source</button><button id="draft-target" type="button" disabled>Use selected concept as review target</button><button id="clear-target" type="button">Clear target</button></div>
-          <p id="target-label" class="uri"></p>
-          <button class="primary">Check draft preview</button>
-        </form>
-        <div id="preview" aria-live="polite"></div>
-      </section></div>
-    </div>
-  </div>
-</section>
-</div>
-</main>
+  <div id="review" hidden><div class="detail">
+    <div id="detail" aria-live="polite"></div>
+    <details id="claim-review" class="subsection" hidden><summary id="claim-heading">Compare with another claim in this bundle</summary>
+      <form id="claim-compare-form"><label>Other readable claim<select id="claim-peer" required><option value="">Choose a claim</option></select></label><button id="claim-compare" disabled>Compare claims</button></form>
+      <div id="claim-comparison" aria-live="polite"></div></details>
+    <section id="linked-comparison" class="subsection" hidden><h2>Linked revision comparison</h2><div id="comparison" aria-live="polite"></div></section>
+  </div></div>
+</section></div></main>
 <script>
 /*APP_SCRIPT*/
 "use strict";
@@ -181,8 +255,11 @@ summary{cursor:pointer}
  const $=id=>document.getElementById(id);
  let domainEpoch=0,recordEpoch=0,searchEpoch=0,pageEpoch=0,edgeEpoch=0,initialized=false;
  let cursor=null,nextCursor=null,previous=[],bundle=null,bundleStatus="",selectedDomain=null,selectedUri=null,lastRecordRead=0;
- let currentMode=false,selectedPublisher=null,domainRows=[],rechecking=false;
- let reviewEpoch=0,previewEpoch=0,claimEpoch=0,claimSubjectEpoch=0,selectedRecord=null,reviewTarget=null;
+ let currentMode=false,selectedPublisher=null,domainRows=[],rechecking=false,loadingDomain=null;
+ let publisherButtons=new Map(),pendingContext=null,drawerOpen=false,neighborHistory=[],locationWritable=true;
+ let graphObserver=null,graphFrame=null;
+ let locationEpoch=0,locationArgs={},locationDisplayedUri=null,ownedBookmark=null,locationPending=null;
+ let reviewEpoch=0,claimEpoch=0,claimSubjectEpoch=0,selectedRecord=null,queueMode="all";
  let worldMode=false,retainedWorld=null,worldResolveEpoch=0,lastWorldRead=0,worldChecking=false;
  const object=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n;};
@@ -192,93 +269,137 @@ summary{cursor:pointer}
  function sameSelection(a,b){return object(a)&&object(b)&&a.repository===b.repository&&a.revision===b.revision&&a.root===b.root;}
  function conceptMember(value){
    const member=bundle?.concepts.find(row=>row.concept.resource===value?.resource);
-   if(!member||member.concept.term!==value.term||value.domain!==bundle.domain||value.scope!==bundle.scope||value.revision!==bundle.selection.revision)throw Error("Concept identity mismatch.");
+   if(!member||member.concept.term!==value.term||member.concept.label!==value.label||value.domain!==bundle.domain||value.scope!==bundle.scope||value.revision!==bundle.selection.revision)throw Error("Concept identity mismatch.");
    return member;
  }
- function unavailable(message){clearSelection();$("domain-state").textContent=message;}
+ function unavailable(message){clearSelection();$("domain-state").textContent=message;emptyState("Selection unavailable",message);}
+ function setDrawer(open){
+   const closing=drawerOpen&&!open;drawerOpen=open;$("browse-panel").className="browse-panel"+(open?" drawer-open":"");$("browse-toggle").setAttribute("aria-expanded",String(open));if(closing)$("browse-toggle").focus?.({preventScroll:true});
+ }
+ $("browse-toggle").addEventListener("click",()=>setDrawer(!drawerOpen));setDrawer(false);
+ function renderPaging(){
+   $("prev").hidden=$("prev").disabled;$("next").hidden=$("next").disabled;
+   $("publisher-paging").hidden=$("prev").disabled&&$("next").disabled;
+ }
  function renderDomains(){
-   $("domains").replaceChildren(...domainRows.map(domain=>{
-     const b=button(domain.label,()=>openDomain(domain));b.setAttribute("aria-current",String(selectedDomain===domain.owner));return b;
-   }));
-   if(!domainRows.length)$("domains").append(node("p","No current domains on this page.","muted"));
+   const same=publisherButtons.size===domainRows.length&&domainRows.every(domain=>publisherButtons.has(domain.owner));
+   if(!same||!domainRows.length){
+     publisherButtons=new Map();
+     $("domains").replaceChildren(...domainRows.map(domain=>{
+       const b=button(domain.label,()=>{setDrawer(false);openDomain(domain,{bookmark:true});});b.className="publisher-row";
+       b.replaceChildren(node("strong",domain.label),node("span","Current publisher"));publisherButtons.set(domain.owner,b);return b;
+     }));
+     if(!domainRows.length)$("domains").append(node("p","No current publishers on this page.","muted"));
+   }
+   for(const domain of domainRows){
+     const b=publisherButtons.get(domain.owner),active=currentMode&&selectedDomain===domain.owner;
+     b.setAttribute("aria-current",String(active));
+     b.children[1].textContent=active&&bundle?bundle.concepts.length+" readable definitions":active&&loadingDomain?"Reading definitions…":"Current publisher";
+   }
+   $("domain-count").textContent=domainRows.length>1?domainRows.length+" publishers":"";
+ }
+ function emptyState(title,message,cls="empty-state"){
+   const area=$("empty-explorer");area.hidden=false;area.className=cls;area.replaceChildren(node("h3",title),node("p",message,"muted"));
  }
  function clearSelection(){
    worldMode=false;retainedWorld=null;worldResolveEpoch++;$("retained-world").hidden=true;
    for(const id of ["world-summary","world-class","world-class-detail","world-participant-detail","world-scope","world-matches","world-relationship","world-facts"])$(id).replaceChildren();
-   domainEpoch++;recordEpoch++;searchEpoch++;resetAuthoring();bundle=null;bundleStatus="";selectedDomain=null;selectedUri=null;selectedPublisher=null;currentMode=false;
-   $("review").hidden=true;$("concepts").replaceChildren();$("matches").replaceChildren();
-   $("queue-mode").value="all";$("queue-kind").replaceChildren();$("queue-kind").value="";$("filter").value="";$("queue-summary").textContent="";
-   $("detail").replaceChildren(node("p","Open a concept to review its source.","muted"));
-   $("domain-pin").textContent="";$("domain-title").textContent="Select a domain";
-   $("search-status").textContent="";$("domain-state").textContent="Select a publisher or enter an exact revision.";
-   renderDomains();
+   domainEpoch++;recordEpoch++;searchEpoch++;resetRecord();neighborHistory=[];ownedBookmark=null;bundle=null;bundleStatus="";selectedDomain=null;selectedUri=null;selectedPublisher=null;currentMode=false;loadingDomain=null;
+   $("review").hidden=true;$("concept-nav").hidden=true;$("concepts").replaceChildren();$("matches").replaceChildren();
+   queueMode="all";renderQueueModes();$("queue-kind").replaceChildren();$("queue-kind").value="";$("filter").value="";$("queue-summary").textContent="";
+   $("detail").replaceChildren();$("domain-pin").textContent="";$("domain-technical").hidden=true;$("domain-title").textContent="Explore knowledge";
+   $("search-status").textContent="";$("domain-state").textContent="Choose a current publisher to explore its definitions.";
+   emptyState("Browse knowledge","Select a publisher to see its readable definitions and supporting evidence.");renderDomains();
  }
  async function page(){
-   const ticket=++pageEpoch;
-   $("domains").replaceChildren(node("p","Reading current domains…","muted"));
-   $("prev").disabled=true;$("next").disabled=true;
+   const ticket=++pageEpoch,selectionEpoch=domainEpoch;
+   publisherButtons=new Map();$("domains").replaceChildren(node("p","Reading current publishers…","muted"));$("domain-count").textContent="";
+   $("prev").disabled=true;$("next").disabled=true;renderPaging();
    const uri="ontology://domains?limit=50"+(cursor?"&cursor="+encodeURIComponent(cursor):"");
    try{
      const answer=await read(uri);if(ticket!==pageEpoch)return;
-     if(!Array.isArray(answer?.items)||answer.items.some(domain=>!object(domain)||typeof domain.label!=="string"||typeof domain.owner!=="string"||!domain.owner.startsWith("ontology://domains/")||typeof domain.domain!=="string"||typeof domain.scope!=="string"))throw Error();
-     domainRows=answer.items;renderDomains();
-     nextCursor=typeof answer.nextCursor==="string"?answer.nextCursor:null;
-     $("next").disabled=!nextCursor;$("prev").disabled=!previous.length;
-     $("status").textContent="Current domain listing.";
-   }catch{if(ticket===pageEpoch){domainRows=[];if(!worldMode)clearSelection();$("domains").replaceChildren(node("p","The domain listing is unavailable. Refresh to retry.","muted"));$("prev").disabled=!previous.length;}}
+     if(!Array.isArray(answer?.items)||answer.items.some(domain=>!object(domain)||typeof domain.label!=="string"||typeof domain.owner!=="string"||!domain.owner.startsWith("ontology://domains/")||typeof domain.domain!=="string"||typeof domain.scope!=="string")||new Set(answer.items.map(row=>row.owner)).size!==answer.items.length)throw Error();
+     domainRows=answer.items;renderDomains();nextCursor=typeof answer.nextCursor==="string"?answer.nextCursor:null;
+     $("next").disabled=!nextCursor;$("prev").disabled=!previous.length;renderPaging();$("status").textContent="";
+     if(domainEpoch===selectionEpoch&&!selectedDomain&&!worldMode&&!bundle){
+       if(domainRows.length)openDomain(domainRows[0]);
+       else{$("domain-state").textContent="No current publishers are visible.";emptyState("No current publishers","A published domain will appear when its owner makes it available and your current access permits reading it.");}
+     }
+   }catch{if(ticket===pageEpoch){domainRows=[];publisherButtons=new Map();if(domainEpoch===selectionEpoch&&!worldMode)clearSelection();
+     $("domains").replaceChildren(node("p","The publisher directory could not be read.","muted"));$("domain-count").textContent="";$("prev").disabled=!previous.length;renderPaging();
+     $("status").textContent="Publisher directory unavailable. Refresh to try again.";
+     if(domainEpoch===selectionEpoch+1&&!bundle&&!worldMode)emptyState("Directory unavailable","Refresh to try reading the authorized publishers again.");}}
  }
- $("prev").addEventListener("click",()=>{cursor=previous.pop()??null;clearSelection();page();});
- $("next").addEventListener("click",()=>{if(nextCursor){previous.push(cursor);cursor=nextCursor;clearSelection();page();}});
- $("refresh").addEventListener("click",()=>{cursor=null;previous=[];clearSelection();page();});
- async function openDomain(domain){
-   clearSelection();selectedDomain=domain.owner;selectedPublisher=domain;currentMode=true;renderDomains();const ticket=domainEpoch;
-   $("domain-title").textContent=domain.label;$("domain-state").textContent="Reading the current pinned bundle…";
+ $("prev").addEventListener("click",()=>{setDrawer(false);cursor=previous.pop()??null;clearSelection();page();});
+ $("next").addEventListener("click",()=>{if(nextCursor){setDrawer(false);previous.push(cursor);cursor=nextCursor;clearSelection();page();}});
+ $("refresh").addEventListener("click",()=>{if(canBookmark()&&Object.keys(locationArgs).length){restoreContext(locationArgs,true);return;}cursor=null;previous=[];clearSelection();page();});
+ function checkedCurrent(current,owner,expectedDomain,expectedSelection){
+   if(current.domain?.owner!==owner||typeof current.domain.label!=="string"||typeof current.defaultBranch!=="string"||
+      typeof current.domain.domain!=="string"||typeof current.domain.scope!=="string"||owner!=="ontology://domains/"+current.repository)throw Error();
+   if(expectedDomain&&(current.domain.domain!==expectedDomain.domain||current.domain.scope!==expectedDomain.scope))throw Error();
+   if(!current.bundle){if(expectedSelection)throw Error();return null;}
+   const view=current.bundle;
+   if(view.selection?.repository!==current.repository||view.domain!==current.domain.domain||view.scope!==current.domain.scope||view.selection?.root!=="knowledge"||
+      expectedSelection&&!sameSelection(view.selection,expectedSelection))throw Error();
+   return view;
+ }
+ async function openDomain(domain,{auto=true,expectedSelection=null,bookmark=false}={}){
+   if(loadingDomain?.owner===domain.owner&&loadingDomain.ticket===domainEpoch)return;
+   clearSelection();selectedDomain=domain.owner;selectedPublisher=domain;currentMode=true;const ticket=domainEpoch;loadingDomain={owner:domain.owner,ticket};renderDomains();
+   $("domain-title").textContent=domain.label;$("domain-state").textContent="Reading the current pinned bundle…";emptyState("Loading definitions","The selected publisher's current definitions and required sources are being checked.","loading-block");
    try{
      const current=await read(domain.owner);if(ticket!==domainEpoch)return;
-     if(current.domain?.owner!==domain.owner||current.domain?.domain!==domain.domain||current.domain?.scope!==domain.scope)throw Error();
-     if(!current.bundle){$("domain-state").textContent="The default branch has no revision.";return;}
-     if(domain.owner!=="ontology://domains/"+current.repository||current.bundle.selection?.repository!==current.repository||current.bundle.domain!==domain.domain||current.bundle.scope!==domain.scope||current.bundle.selection?.root!=="knowledge")throw Error();
-     showBundle(current.bundle,current.domain.label,"Current default branch · "+current.defaultBranch);
-   }catch{if(ticket===domainEpoch)unavailable("This domain is unavailable or incomplete. Choose another domain or refresh.");}
+     const view=checkedCurrent(current,domain.owner,expectedSelection?null:domain,expectedSelection);
+     selectedPublisher=current.domain;$("domain-title").textContent=current.domain.label;
+     if(!view){$("domain-state").textContent="The default branch has no revision.";emptyState("No published definitions","This publisher has no current revision yet.");return;}
+     showBundle(view,current.domain.label,"Current default branch · "+current.defaultBranch,{auto,bookmark});
+   }catch{if(ticket===domainEpoch)unavailable("This publisher is unavailable. Choose another publisher or refresh.");}
+   finally{if(ticket===domainEpoch){loadingDomain=null;renderDomains();}}
  }
- $("historical").addEventListener("submit",async event=>{
-   event.preventDefault();const selection={repository:$("repository").value.trim(),revision:$("revision").value.trim(),root:$("root").value};
-   clearSelection();const ticket=domainEpoch;
-   $("domain-state").textContent="Reading the exact revision…";
-   try{
-     const answer=await call("review_bundle",selection);
-     if(ticket!==domainEpoch)return;
-     if(!sameSelection(answer.selection,selection))throw Error();
-     showBundle(answer,selection.repository,"Explicit revision review");
-   }catch{if(ticket===domainEpoch)$("domain-state").textContent="The exact revision or its sources are unavailable.";}
- });
- function showBundle(value,label,status){
-   if(!object(value.selection)||!Array.isArray(value.concepts)||typeof value.domain!=="string"||typeof value.scope!=="string"||value.concepts.some(row=>{
-     const c=row?.concept;
-     return !object(c)||typeof c.resource!=="string"||!c.resource.startsWith("ontology://concepts/")||typeof c.term!=="string"||c.domain!==value.domain||c.scope!==value.scope||c.revision!==value.selection.revision;
+ function showBundle(value,label,status,{auto=true,bookmark=false}={}){
+   if(!exactSelection(value.selection)||!Array.isArray(value.concepts)||typeof value.domain!=="string"||typeof value.scope!=="string"||value.concepts.some(row=>{
+     const c=row?.concept,parts=nativeConceptParts(c?.resource);
+     return !object(c)||!["path","kind","status","trust","freshness"].every(key=>typeof row[key]==="string")||!parts||!sameSelection(parts.selection,value.selection)||parts.path!==row.path||typeof c.term!=="string"||typeof c.label!=="string"||c.domain!==value.domain||c.scope!==value.scope||c.revision!==value.selection.revision;
    })||new Set(value.concepts.map(row=>row.concept.resource)).size!==value.concepts.length)throw Error();
-   bundle=value;bundleStatus=status;$("draft-branch-mode").value=currentMode?"publisher_current":"working_branch";$("review").hidden=false;$("domain-title").textContent=label;
-   $("domain-pin").textContent=value.selection.revision+" · "+(value.selection.root||"/");
-   renderBundleStatus();
-   $("filter").value="";$("queue-mode").value="all";$("queue-kind").value="";renderKinds();renderConcepts();
+   bundle=value;bundleStatus=status;$("empty-explorer").hidden=true;$("review").hidden=false;$("concept-nav").hidden=false;$("domain-title").textContent=label;
+   $("domain-pin").textContent=value.selection.revision+" · "+(value.selection.root||"/");$("domain-technical").hidden=false;$("domain-technical").open=false;
+   renderBundleStatus();$("filter").value="";queueMode="all";renderQueueModes();$("queue-kind").value="";renderKinds();renderConcepts();renderDomains();
+   showOverview();
+   const first=value.concepts.find(row=>authoredKind(row)==="concept")??value.concepts[0];
+   if(auto&&first)openConcept(first.concept.resource,"initial",bookmark);
+ }
+ function showOverview(){
+   const area=$("detail");area.replaceChildren(node("h2",bundle.concepts.length?"Explore the definitions":"No readable definitions"),
+     node("p",bundle.concepts.length?"Choose a definition to explore its directed relationships and evidence.":"This exact bundle has no admitted concepts under current access.","muted"));
+   const counts=node("div",undefined,"count-strip");const groups=new Map();for(const row of bundle.concepts)groups.set(row.kind,(groups.get(row.kind)??0)+1);
+   for(const [kind,count] of groups)counts.append(node("span",count+" "+kind));area.append(counts);
+   const first=bundle.concepts.find(row=>authoredKind(row)==="concept")??bundle.concepts[0];
+   if(first)area.append(button("Explore "+first.concept.label,()=>openConcept(first.concept.resource)));
  }
  function renderBundleStatus(){
-   $("domain-state").textContent=bundleStatus+" · "+bundle.concepts.length+" concepts available"+(bundle.incomplete?" · Some sources could not be checked. Refresh to try again.":"");
+   $("domain-state").textContent=bundleStatus+(bundle.incomplete?" · Some sources could not be checked. Refresh to try again.":"");
  }
  const authoredKind=summary=>String(summary.kind).toLowerCase();
  const draft=summary=>summary.status==="draft";
  const feedback=summary=>authoredKind(summary)==="feedback";
  const reviewCandidate=summary=>draft(summary)||summary.freshness==="stale"||["hypothesis","correction","feedback"].includes(authoredKind(summary));
+ function renderQueueModes(){
+   const active=document.activeElement?.getAttribute?.("data-mode");
+   $("queue-mode").replaceChildren(...[["all","All concepts"],["review","Review queue"],["drafts","Drafts"],["stale","Stale"],["feedback","Feedback"]].map(([value,label])=>{
+     const item=button(label,()=>{queueMode=value;renderQueueModes();renderConcepts();});item.setAttribute("aria-pressed",String(queueMode===value));item.setAttribute("data-mode",value);return item;
+   }));
+   if(active)Array.from($("queue-mode").children).find(item=>item.getAttribute("data-mode")===active)?.focus?.({preventScroll:true});
+ }
  function renderKinds(){
    const select=$("queue-kind"),selected=select.value;
    const kinds=[...new Set(bundle.concepts.map(row=>row.kind).filter(kind=>typeof kind==="string"&&kind))].sort();
-   select.replaceChildren(option("","All types"),...kinds.map(kind=>option(kind,kind)));
+   select.replaceChildren(option("","All authored types"),...kinds.map(kind=>option(kind,kind)));
    select.value=kinds.includes(selected)?selected:"";
  }
  function visibleConcepts(){
    if(!bundle)return [];
    const query=$("filter").value.toLowerCase();
-   const mode=$("queue-mode").value,kind=$("queue-kind").value;
+   const mode=queueMode,kind=$("queue-kind").value;
    return bundle.concepts.filter(summary=>{
      if(kind&&summary.kind!==kind)return false;
      if((mode==="review"&&!reviewCandidate(summary))||(mode==="drafts"&&!draft(summary))
@@ -287,21 +408,33 @@ summary{cursor:pointer}
    });
  }
  function renderConcepts(){
-   if(!bundle)return;
-   const rows=visibleConcepts();
-   $("concepts").replaceChildren(...rows.map(summary=>{
-     const b=button(summary.concept.label,()=>openConcept(summary.concept.resource));
-     b.append(node("span",summary.kind+" · "+summary.status+(summary.freshness==="stale"?" · Stale":"")));
-     if(typeof summary.path==="string")b.append(node("span",summary.path));
-     b.setAttribute("aria-current",String(selectedUri===summary.concept.resource));return b;
-   }));
-   if(!rows.length)$("concepts").append(node("p","No matching concepts.","muted"));
-   $("queue-summary").textContent=rows.length+" of "+bundle.concepts.length+" readable · "+bundle.concepts.filter(reviewCandidate).length+" in review queue"+(bundle.incomplete?" · Incomplete":"")
-     +($("queue-mode").value==="review"?". Draft, stale, Hypothesis, Correction and Feedback rows.":"");
+   if(!bundle)return;const rows=visibleConcepts(),groups=new Map();
+   const focused=document.activeElement?.getAttribute?.("data-concept-uri");
+   for(const summary of rows){if(!groups.has(summary.kind))groups.set(summary.kind,[]);groups.get(summary.kind).push(summary);}
+   const items=[],rowButtons=[];
+   for(const [kind,summaries] of [...groups].sort((a,b)=>a[0]==="Concept"?-1:b[0]==="Concept"?1:String(a[0]).localeCompare(String(b[0])))){
+     items.push(node("h4",kind+" · "+summaries.length,"concept-group"));
+     const folders=new Map();
+     for(const summary of summaries){
+       const folder=summary.path.split("/").slice(0,-1).join("/");
+       if(!folders.has(folder)){
+         const group=node("div",undefined,folder?"folder-group":"");
+         if(folder)group.append(node("p",folder.split("/").map(part=>part.replaceAll("-"," ").replaceAll("_"," ")).join(" / "),"folder-label"));
+         folders.set(folder,group);items.push(group);
+       }
+       const b=button(summary.concept.label,()=>{setDrawer(false);openConcept(summary.concept.resource);});b.className="concept-row";
+       const type=graphType("concept",summary.kind);b.replaceChildren(typeGlyph(type,"nav-glyph"),node("strong",summary.concept.label),node("span",summary.status+(summary.freshness==="stale"?" · Stale":"")));
+       if(rows.some(row=>row!==summary&&row.concept.label===summary.concept.label))b.append(node("span",summary.path));
+       b.setAttribute("data-concept-uri",summary.concept.resource);b.setAttribute("aria-current",String(selectedUri===summary.concept.resource));folders.get(folder).append(b);rowButtons.push(b);
+     }
+   }
+   $("concepts").replaceChildren(...items);if(focused)rowButtons.find(item=>item.getAttribute?.("data-concept-uri")===focused)?.focus?.({preventScroll:true});if(!rows.length)$("concepts").append(node("p","No matching definitions.","muted"));
+   const reviewCount=bundle.concepts.filter(reviewCandidate).length;
+   $("queue-summary").textContent=(rows.length===bundle.concepts.length?rows.length+" readable":rows.length+" of "+bundle.concepts.length)+(reviewCount?" · "+reviewCount+" in review":"")+(bundle.incomplete?" · Incomplete":"")
+     +(queueMode==="review"?". Draft, stale, Hypothesis, Correction and Feedback rows.":"");
    renderClaimChoices(rows);
  }
  $("filter").addEventListener("input",renderConcepts);
- $("queue-mode").addEventListener("change",renderConcepts);
  $("queue-kind").addEventListener("change",renderConcepts);
  function matches(rows,label){
    $("matches").replaceChildren(...rows.map(hit=>{
@@ -314,18 +447,6 @@ summary{cursor:pointer}
    }));
    $("search-status").textContent=label+" · "+rows.length+" results";
  }
- $("resolve-form").addEventListener("submit",async event=>{
-   event.preventDefault();if(!bundle)return;
-   const ticket=domainEpoch,queryTicket=++searchEpoch,kind=$("resolve-kind").value,value=$("resolve-value").value;
-   $("matches").replaceChildren();$("search-status").textContent="Resolving in the selected revision…";
-   try{
-     const reply=await call("resolve_concept",{selector:{kind,[kind]:value},domain:bundle.domain,scope:bundle.scope,...(currentMode?{}:{revision:bundle.selection.revision})});
-     if(ticket!==domainEpoch||queryTicket!==searchEpoch)return;
-     if(!["exact","ambiguous","missing"].includes(reply?.status))throw Error();
-     const rows=reply.status==="exact"?[reply.concept]:reply.status==="ambiguous"?reply.choices:[];
-     matches(rows,"Exact resolution");
-   }catch{if(ticket===domainEpoch&&queryTicket===searchEpoch)unavailable("The selected definition could not be reconciled. Open the domain again.");}
- });
  $("search-form").addEventListener("submit",async event=>{
    event.preventDefault();if(!bundle)return;
    const ticket=domainEpoch,queryTicket=++searchEpoch;
@@ -337,24 +458,210 @@ summary{cursor:pointer}
      matches(reply.hits,reply.incomplete?"Search incomplete. Open the domain or an exact concept to continue":"Semantic search");
    }catch{if(ticket===domainEpoch&&queryTicket===searchEpoch)unavailable("The complete search is unavailable. Open the domain again.");}
  });
- async function openConcept(uri){
+ async function openConcept(uri,navigation="direct",bookmark=navigation==="direct"||navigation==="neighbor"){
    if(!bundle||!bundle.concepts.some(row=>row.concept.resource===uri))return;
-   resetAuthoring();selectedUri=uri;lastRecordRead=Date.now();renderConcepts();const ticket=domainEpoch,recordTicket=++recordEpoch;
+   const predecessor=selectedUri;
+   if(navigation==="neighbor"){
+     if(selectedUri===uri)return;
+     if(selectedUri)neighborHistory.push(selectedUri);
+     if(!visibleConcepts().some(row=>row.concept.resource===uri)){
+       queueMode="all";renderQueueModes();$("queue-kind").value="";$("filter").value="";
+     }
+   }else if(navigation==="direct")neighborHistory=[];
+   ownedBookmark=null;resetRecord();selectedUri=uri;lastRecordRead=Date.now();renderConcepts();const ticket=domainEpoch,recordTicket=++recordEpoch;
    const current=()=>ticket===domainEpoch&&recordTicket===recordEpoch&&selectedUri===uri;
-   $("detail").replaceChildren(node("p","Reading the exact concept and sources…","muted"));
+   const member=bundle.concepts.find(row=>row.concept.resource===uri);
+   $("detail").replaceChildren(node("h2",member.concept.label,"detail-title"),node("p",member.kind+" · "+member.status,"muted"),node("p","Reading the exact definition and its sources…","loading-block"));
    try{
      const record=await read(uri);if(!current())return;
-     if(record.summary?.concept?.resource!==uri||!sameSelection(record.selection,bundle.selection))throw Error();
+     if(record.summary?.concept?.resource!==uri||!exactRecord(record,bundle.selection,member.path)||!sourceReceipt(record.source))throw Error();
      conceptMember(record.summary.concept);
+     if(!["kind","status","trust","freshness"].every(key=>record.summary[key]===member[key]))throw Error();
      renderRecord(record,current);
      await relationshipPage(uri,current,null,[]);
+     if(current()){if(bookmark)void writeBookmark(record,current,bookmark==="replace"?"replace":"push",navigation==="neighbor"?predecessor:null);else if(navigation==="initial"||navigation==="restore")markLocationDisplay(record);}
    }catch{if(current())unavailable("The selected concept or a required source is unavailable.");}
  }
- async function relationshipPage(uri,current,cursor,history){
+ const predicates={"http://purl.org/dc/terms/references":"References","http://www.w3.org/ns/prov#wasDerivedFrom":"Derived from","http://purl.org/dc/terms/isReplacedBy":"Replaced by"};
+ function nativeKind(uri){return uri.startsWith("ontology://concepts/")?"concept":uri.startsWith("sim://")||uri.startsWith("artifact://")?"evidence":uri.startsWith("ontology://sources/")?"source":"other";}
+ function shortSource(uri){
+   const last=uri.split("/").at(-1)??"";let name=last;try{name=decodeURIComponent(last);}catch{}
+   return /\.[a-z0-9]{1,8}$/i.test(name)&&name.length<=80?name:"";
+ }
+ function neighborInfo(uri){
+   const member=bundle?.concepts.find(row=>row.concept.resource===uri);
+   if(member)return {label:member.concept.label,kind:"concept",type:member.kind,member};
+   const citations=[...(selectedRecord?.sources??[]),...(selectedRecord?.describedResource?[selectedRecord.describedResource]:[])];
+   const citation=citations.find(row=>row.resource===uri),proof=citation?.simulation,kind=nativeKind(uri);
+   if(proof&&nativeEvidenceAddress(citation))return {label:proof.kind==="observation"?proof.entity+" · tick "+proof.tick:"Retained execution",kind:"evidence",type:proof.kind==="observation"?"Native observation":"Run evidence",citation};
+   if(citation?.artifact)return {label:"Artifact",kind:"evidence",type:citation.artifact.mediaType,citation};
+   if(kind==="source")return {label:shortSource(uri)||"Source receipt",kind,type:"Pinned source"};
+   if(kind==="concept")return {label:shortSource(uri)?.replace(/\.md$/i,"")||"Related definition",kind,type:"Definition"};
+   if(uri.startsWith("sim://"))return {label:"Native Sim record",kind,type:"Execution evidence"};
+   if(uri.startsWith("artifact://"))return {label:"Artifact",kind,type:"Evidence"};
+   return {label:shortSource(uri)||"Related record",kind,type:"Native reference"};
+ }
+ function nativeNavigate(uri,current,status){
    if(!current())return;
-   const ticket=++edgeEpoch;
-   const target=$("edges"),controls=$("edge-controls");
-   target.replaceChildren(node("p","Reading relationships…","muted"));controls.replaceChildren();
+   return veoveoApp.openLink("/catalog#record="+encodeURIComponent(uri)).catch(()=>{if(current())status.textContent="The host could not open the related record.";});
+ }
+ function graphType(kind,type){
+   if(kind==="evidence")return "evidence";if(kind==="source")return "source";if(kind==="other")return "other";
+   if(type==="Metric")return "metric";if(typeof type==="string"&&type.toLowerCase().includes("computation"))return "computation";
+   return type==="Concept"||type==="Definition"?"concept":"claim";
+ }
+ const graphGlyphs={concept:["◇","Concept"],metric:["∑","Metric"],computation:["ƒ","Computation"],claim:["◈","Other claim"],evidence:["●","Native evidence"],source:["▤","Pinned source"],other:["↗","Other resource"]};
+ function typeGlyph(type,base){
+   const glyph=node("span",graphGlyphs[type][0],base+" graph-type-"+type);glyph.setAttribute("aria-hidden","true");return glyph;
+ }
+ function predicateInfo(predicate){
+   const label=predicates[predicate]??"Related statement";
+   const kind=label==="References"?"references":label==="Derived from"?"derived":label==="Replaced by"?"replaced":"related";
+   return {label,kind};
+ }
+ function neighborNode(uri,info,current,status){
+   const known=info.member||/^(?:ontology|sim|artifact):\/\//.test(uri);
+   const type=graphType(info.kind,info.type);
+   const item=known?button(info.label,()=>{
+     if(!current())return;
+     if(info.member&&bundle.concepts.some(row=>row.concept.resource===uri))openConcept(uri,"neighbor");
+     else nativeNavigate(uri,current,status);
+   }):node("div");
+   if(known)item.setAttribute("aria-label","Open "+info.label+" · "+info.type);
+   item.className="graph-node graph-type-"+type;
+   item.replaceChildren(typeGlyph(type,"graph-glyph"),node("strong",info.label),node("small",info.type));return item;
+ }
+ function svgNode(tag,attributes={}){
+   const element=document.createElementNS("http://www.w3.org/2000/svg",tag);
+   for(const [key,value] of Object.entries(attributes))element.setAttribute(key,String(value));return element;
+ }
+ function stopGraph(){
+   graphObserver?.disconnect();graphObserver=null;
+   if(graphFrame!==null)window.cancelAnimationFrame?.(graphFrame);
+   graphFrame=null;
+ }
+ function watchGraph(canvas,draw,current){
+   const requestDraw=()=>{
+     if(!current())return;
+     if(typeof window.requestAnimationFrame==="function"){
+       if(graphFrame!==null)return;
+       graphFrame=window.requestAnimationFrame(()=>{graphFrame=null;if(current())draw();});
+     }else draw();
+   };
+   if(typeof ResizeObserver==="function"){graphObserver=new ResizeObserver(requestDraw);graphObserver.observe(canvas);}
+   requestDraw();return requestDraw;
+ }
+ function graphGeometry(canvas,root,groups,drawing,active){
+   const box=canvas.getBoundingClientRect(),center=root.getBoundingClientRect();
+   if(box.width<1||box.height<1)return;
+   const r={left:center.left-box.left,right:center.right-box.left,top:center.top-box.top,bottom:center.bottom-box.top,
+     x:center.left+center.width/2-box.left,y:center.top+center.height/2-box.top,width:center.width,height:center.height};
+   const narrow=window.matchMedia?.("(max-width: 740px)").matches??false;
+   drawing.setAttribute("viewBox","0 0 "+box.width+" "+box.height);
+   for(const direction of ["incoming","outgoing"]){
+     const lane=groups[direction],links=lane.flatMap(group=>group.links.map(link=>({group,link})));
+     links.forEach(({group,link},index)=>{
+       const item=group.button.getBoundingClientRect(),fraction=(group.links.indexOf(link)+1)/(group.links.length+1);
+       const itemY=item.top-box.top+item.height*fraction;
+       const spread=Math.min(28,(narrow?r.width:r.height)*.35);
+       const offset=links.length<2?0:(index/(links.length-1)-.5)*spread*2;
+       let d;
+       if(narrow){
+         const incoming=direction==="incoming",x=(incoming?item.right:item.left)-box.left,
+           target=r.x+(incoming?-1:1)*r.width*.23+offset*.34,
+           y=itemY,rootY=r.bottom,channel=(incoming?r.x-6:r.x+6);
+         d=incoming?`M ${x} ${y} C ${channel} ${y}, ${channel} ${rootY+22}, ${target} ${rootY}`:
+           `M ${target} ${rootY} C ${channel} ${rootY+22}, ${channel} ${y}, ${x} ${y}`;
+       }else{
+         const incoming=direction==="incoming",x=(incoming?item.right:item.left)-box.left,
+           rootX=incoming?r.left:r.right,rootY=r.y+offset,
+           startX=incoming?x:rootX,endX=incoming?rootX:x,startY=incoming?itemY:rootY,endY=incoming?rootY:itemY,
+           bend=Math.max(5,(endX-startX)*.55);
+         d=`M ${startX} ${startY} C ${startX+bend} ${startY}, ${endX-bend} ${endY}, ${endX} ${endY}`;
+       }
+       link.path.setAttribute("d",d);link.path.setAttribute("class","graph-path "+link.kind+(active===group?" active":""));
+     });
+   }
+ }
+ function relationshipMap(uri,page,current){
+   const surface=node("div",undefined,"graph-surface"),canvas=node("div",undefined,"graph-canvas"),
+     lanes=node("div",undefined,"graph-lanes"),status=node("p","","muted");
+   surface.setAttribute("aria-label","Directed relationship map");surface.setAttribute("role","group");
+   const drawing=svgNode("svg",{"class":"graph-drawing","aria-hidden":"true"}),defs=svgNode("defs");
+   for(const kind of ["references","derived","replaced","related"]){
+     const marker=svgNode("marker",{id:"ontology-arrow-"+kind,viewBox:"0 0 8 8",refX:7,refY:4,markerWidth:6,markerHeight:6,orient:"auto"});
+     marker.append(svgNode("path",{d:"M 0 0 L 8 4 L 0 8 z","class":"graph-arrow "+kind}));defs.append(marker);
+   }
+   drawing.append(defs);canvas.append(drawing,lanes);
+   const incoming=new Map(),outgoing=new Map(),self=[],types=new Set(),visible={incoming:[],outgoing:[]};
+   for(const edge of page.items){
+     if(edge.subject["@id"]===uri&&edge.object["@id"]===uri){self.push(edge);continue;}
+     const into=edge.object["@id"]===uri,target=into?edge.subject["@id"]:edge.object["@id"],groups=into?incoming:outgoing;
+     if(!groups.has(target))groups.set(target,[]);groups.get(target).push(edge);
+   }
+   const summary=selectedRecord.summary,rootType=graphType("concept",summary.kind);
+   types.add(rootType);
+   const root=node("div",undefined,"graph-center"),rootBox=node("div",undefined,"graph-root graph-type-"+rootType);
+   rootBox.append(typeGlyph(rootType,"graph-glyph"),node("strong",summary.concept.label),node("small",summary.kind));root.append(rootBox);
+   let active=null,redraw=()=>{};
+   function highlight(group){
+     active=group;canvas.className="graph-canvas"+(group?" highlighting":"");
+     for(const item of [...visible.incoming,...visible.outgoing]){
+       item.element.className="graph-branch "+item.direction+(item===group?" active":"");
+       for(const link of item.links)link.path.setAttribute("class","graph-path "+link.kind+(item===group?" active":""));
+     }
+   }
+   function syncPaths(){
+     drawing.replaceChildren(defs,...[...visible.incoming,...visible.outgoing].flatMap(group=>group.links.map(link=>link.path)));
+     highlight(null);redraw();
+   }
+   function lane(groups,direction){
+     const box=node("div",undefined,"graph-lane "+direction),body=node("div",undefined,"graph-lane-body");
+     const entries=[...groups],count=entries.reduce((sum,[,statements])=>sum+statements.length,0);
+     const heading=node("h4");heading.append(node("strong",(direction==="incoming"?"Incoming":"Outgoing")+" · "+count),node("span",entries.length+" "+(entries.length===1?"neighbor":"neighbors")));
+     box.append(heading,body);
+     if(!entries.length){body.append(node("p","No "+direction+" statements","graph-empty"));return box;}
+     for(const [target] of entries){const info=neighborInfo(target);types.add(graphType(info.kind,info.type));}
+     let shown=Math.min(entries.length,6);
+     const more=button("Show more",()=>{if(current()){const previous=shown;shown=Math.min(shown+6,entries.length);paint();if(more.hidden)visible[direction][previous]?.button.focus?.({preventScroll:true});}});more.className="graph-more";
+     function paint(){
+       visible[direction]=entries.slice(0,shown).map(([target,statements])=>{
+         const info=neighborInfo(target),neighbor=neighborNode(target,info,current,status),
+           branch=node("div",undefined,"graph-branch "+direction),labels=node("div",undefined,"graph-predicates");
+         const links=statements.map(statement=>{
+           const {label,kind}=predicateInfo(statement.predicate),entry=node("span",label,"graph-predicate "+kind);
+           labels.append(entry);return {label:entry,kind,path:svgNode("path",{"class":"graph-path "+kind,"marker-end":"url(#ontology-arrow-"+kind+")"})};
+         });
+         const group={element:branch,button:neighbor,links,direction};
+         branch.setAttribute("role","group");branch.setAttribute("aria-label",(direction==="incoming"?"Incoming from ":"Outgoing to ")+info.label+": "+statements.map(statement=>predicateInfo(statement.predicate).label).join(", "));
+         if(direction==="incoming")branch.append(neighbor,labels);else branch.append(labels,neighbor);
+         branch.addEventListener("pointerenter",()=>{if(current())highlight(group);});
+         branch.addEventListener("pointerleave",()=>{if(current()&&document.activeElement!==neighbor)highlight(null);});
+         neighbor.addEventListener("focus",()=>{if(current())highlight(group);});
+         neighbor.addEventListener("blur",()=>{if(current())highlight(null);});
+         return group;
+       });
+       body.replaceChildren(...visible[direction].map(group=>group.element));
+       more.hidden=shown>=entries.length;more.textContent="Show "+Math.min(6,entries.length-shown)+" more ("+(entries.length-shown)+" remaining)";
+       syncPaths();
+     }
+     box.append(more);paint();return box;
+   }
+   lanes.append(lane(incoming,"incoming"),root,lane(outgoing,"outgoing"));surface.append(canvas);
+   if(self.length)surface.append(node("p","Self-directed: "+self.map(statement=>predicateInfo(statement.predicate).label).join(", "),"muted"));
+   const legend=node("div",undefined,"graph-caption");
+   for(const type of Object.keys(graphGlyphs).filter(type=>types.has(type))){
+     const item=node("span");item.append(typeGlyph(type,"legend-dot"),node("span",graphGlyphs[type][1]));legend.append(item);
+   }
+   surface.append(legend,status);
+   const exact=node("details",undefined,"graph-evidence-list");exact.append(node("summary","Exact directed statements ("+page.items.length+")"));
+   for(const statement of page.items){const entry=node("article");entry.append(node("p",statement.subject["@id"]+" → "+statement.predicate+" → "+statement.object["@id"],"uri"));for(const citation of statement.citations??[])entry.append(node("p","Cited receipt · "+citation["@id"],"uri"));exact.append(entry);}
+   const elements=[surface];if(page.items.length)elements.push(exact);
+   return {elements,attach:()=>{redraw=watchGraph(canvas,()=>graphGeometry(canvas,rootBox,visible,drawing,active),current);}};
+ }
+ async function relationshipPage(uri,current,cursor,history){
+   if(!current())return;stopGraph();const ticket=++edgeEpoch,target=$("edges"),controls=$("edge-controls");
+   target.replaceChildren(node("p","Checking the directed relationships…","loading-block"));controls.replaceChildren();
    try{
      const page=await call("relationships",{filters:{subject:uri,direction:"both"},limit:100,...(cursor?{cursor}:{})});
      if(!current()||ticket!==edgeEpoch)return;
@@ -362,30 +669,19 @@ summary{cursor:pointer}
        const source=statement?.subject?.["@id"],target=statement?.object?.["@id"];
        return typeof source!=="string"||typeof target!=="string"||typeof statement.predicate!=="string"||source!==uri&&target!==uri;
      }))throw Error();
-     target.replaceChildren(...page.items.map(statement=>{
-       const entry=node("article");entry.append(node("p",statement.subject["@id"]+" → "+statement.predicate+" → "+statement.object["@id"],"uri"));
-       for(const citation of statement.citations??[])entry.append(node("p","Cited receipt · "+citation["@id"],"uri"));
-       return entry;
-     }));
-     if(!target.childElementCount)target.append(node("p","No adjacent statements established on this page.","muted"));
      const pageCurrent=()=>current()&&ticket===edgeEpoch;
+     const map=relationshipMap(uri,page,pageCurrent);target.replaceChildren(...map.elements);map.attach();
+     if(!page.items.length)target.append(node("p","No adjacent statements established on this page.","muted"));
      if(history.length)controls.append(button("Previous relationships",()=>{if(pageCurrent())relationshipPage(uri,current,history.at(-1),history.slice(0,-1));}));
      if(typeof page.nextCursor==="string"&&page.nextCursor&&page.nextCursor!==cursor&&!history.includes(page.nextCursor))controls.append(button("Next relationships",()=>{if(pageCurrent())relationshipPage(uri,current,page.nextCursor,[...history,cursor]);}));
-   }catch{if(current()&&ticket===edgeEpoch)unavailable("Current relationships are unavailable. Open the domain again.");}
+   }catch{if(current()&&ticket===edgeEpoch)unavailable("Current relationships are unavailable. Open the publisher again.");}
  }
- function resetDraft(){
-   previewEpoch++;reviewTarget=null;$("preview").replaceChildren();$("target-label").textContent="";
-   for(const id of ["draft-path","draft-title","draft-description","draft-body","draft-sources"])$(id).value="";
-   $("draft-kind").value="Hypothesis";$("draft-change").value="create";
- }
- function resetAuthoring(){
-   reviewEpoch++;selectedRecord=null;resetDraft();$("compare-path").value="";$("proposed-revision").value="";
-   $("comparison").replaceChildren();$("amend-draft").disabled=true;$("draft-target").disabled=true;$("draft-cite").disabled=true;
-   $("draft-branch").value="";resetClaimReview();
+ function resetRecord(){
+   stopGraph();reviewEpoch++;selectedRecord=null;$("comparison").replaceChildren();$("linked-comparison").hidden=true;resetClaimReview();
  }
  function clearClaimComparison(){claimEpoch++;$("claim-comparison").replaceChildren();}
  function resetClaimReview(){
-   clearClaimComparison();$("claim-review").hidden=true;
+   clearClaimComparison();$("claim-review").hidden=true;$("claim-review").open=false;
    $("claim-peer").replaceChildren(option("","Choose a claim"));$("claim-peer").value="";
    $("claim-peer").disabled=true;$("claim-compare").disabled=true;
  }
@@ -398,7 +694,7 @@ summary{cursor:pointer}
    if(!selectedRecord||typeof selectedRecord.summary.path!=="string")return;
    $("claim-review").hidden=false;
    const candidates=peerCandidates(rows),select=$("claim-peer");
-   select.replaceChildren(option("",candidates.length?"Choose a claim":"No other visible claims"),...candidates.map(row=>option(row.concept.resource,row.concept.label+" · "+row.path)));
+   select.replaceChildren(option("",candidates.length?"Choose a claim":"No other visible claims"),...candidates.map(row=>option(row.concept.resource,row.concept.label+(candidates.some(other=>other!==row&&other.concept.label===row.concept.label)?" · "+row.path:" · "+row.kind))));
    select.value="";select.disabled=!candidates.length;
  }
  $("claim-peer").addEventListener("change",()=>{
@@ -455,9 +751,19 @@ summary{cursor:pointer}
    };
    paint();return container;
  }
+ function scopeLabel(scope){const last=String(scope??"").split(/[\/#]/).filter(Boolean).at(-1);return last&&last.length<=60?last:"Qualified scope";}
+ function qualifiedLabel(rows,row){
+   const same=rows.filter(other=>other!==row&&other.label===row.label);
+   if(!same.length)return row.label;
+   const short=scopeLabel(row.scope);
+   if(!same.some(other=>scopeLabel(other.scope)===short))return row.label+" · "+short;
+   if(!same.some(other=>other.scope===row.scope))return row.label+" · "+row.scope;
+   return row.label+" · "+(row.id??row.term);
+ }
+ function identityDetails(id,scope){const details=node("details");details.append(node("summary","Qualified identity"),node("p",id,"uri"),node("p","Declared in "+scope,"uri"));return details;}
  function classButton(value,id){
    const cls=value.classes.find(row=>row.id===id);
-   return cls?button(cls.label+" · "+cls.id,()=>{
+   return cls?button(qualifiedLabel(value.classes,cls),()=>{
      if(!worldCurrent(value))return;
      $("world-class").value=id;selectWorldClass();$("world-class").scrollIntoView?.({block:"nearest"});
    }):node("p",id,"uri");
@@ -466,13 +772,13 @@ summary{cursor:pointer}
    const rows=participant.kind==="entity"?value.entities:participant.kind==="instance"?value.instances:[];
    const row=rows.find(item=>item.id===participant.id);
    if(!row)return node("p",participant.id,"uri");
-   return button(row.label+" · "+row.id,()=>{
+   return button(qualifiedLabel(rows,row),()=>{
      if(worldCurrent(value))showParticipant(value,participant.kind,row);
    });
  }
  function factRow(value,fact){
    const row=node("article",undefined,"world-row"),relation=value.relationships.find(item=>item.id===fact.relationship);
-   row.append(button((relation?.label??"Relationship")+" · "+fact.relationship,()=>{
+   row.append(button(relation?qualifiedLabel(value.relationships,relation):"Relationship",()=>{
      if(!worldCurrent(value))return;
      $("world-relationship").value=fact.relationship;selectWorldRelationship();$("world-relationship").scrollIntoView?.({block:"nearest"});
    }));
@@ -491,7 +797,7 @@ summary{cursor:pointer}
  function showParticipant(value,kind,row){
    const detail=$("world-participant-detail"),entity=kind==="entity"?row:value.entities.find(entity=>entity.id===row.entity);
    if(!entity)return;
-   detail.replaceChildren(node("h3",(kind==="entity"?"Entity · ":"Instance · ")+row.label),node("p",row.id,"uri"),node("p","Declared in "+row.scope,"uri"));
+   detail.replaceChildren(node("h3",(kind==="entity"?"Entity · ":"Instance · ")+row.label),identityDetails(row.id,row.scope));
    if(kind==="instance"){
      detail.append(node("p","Specializes entity","muted"),participantButton(value,{kind:"entity",id:entity.id}));
    }
@@ -514,7 +820,7 @@ summary{cursor:pointer}
    const ids=new Set(entities.map(entity=>entity.id));
    const instances=value.instances.filter(instance=>ids.has(instance.entity));
    for(const instance of instances)ids.add(instance.id);
-   detail.append(node("h3",cls.label),node("p",cls.id,"uri"),node("p","Declared in "+cls.scope,"uri"),
+   detail.append(node("h3",cls.label),identityDetails(cls.id,cls.scope),
      worldRows(value,"Parent classes",cls.parents,id=>classButton(value,id)),
      worldRows(value,"Child classes",children,row=>classButton(value,row.id)),
      worldRows(value,"Directly typed entities",entities,row=>participantButton(value,{kind:"entity",id:row.id})),
@@ -528,7 +834,7 @@ summary{cursor:pointer}
    const relation=value.relationships.find(row=>row.id===selected);
    if(!relation){detail.append(node("p","No relationship selected.","muted"));return;}
    const facts=value.facts.filter(fact=>fact.relationship===relation.id);
-   detail.append(node("h3",relation.label),node("p",relation.id,"uri"),node("p","Declared in "+relation.scope,"uri"),
+   detail.append(node("h3",relation.label),identityDetails(relation.id,relation.scope),
      worldRows(value,"Roles",relation.roles,role=>{
        const row=node("div",undefined,"world-row");
        row.append(node("h3",role.name),classButton(value,role.target),
@@ -539,7 +845,7 @@ summary{cursor:pointer}
      worldRows(value,"Facts",facts,fact=>factRow(value,fact)));
  }
  function showWorld(value,preferredClass,preferredRelationship){
-   retainedWorld=value;$("retained-world").hidden=false;
+   retainedWorld=value;$("retained-world").hidden=false;$("empty-explorer").hidden=true;
    const current=()=>retainedWorld===value&&worldMode;
    const graph=button("View interpretation graph",async()=>{
      if(!current())return;
@@ -547,9 +853,9 @@ summary{cursor:pointer}
      catch{if(current())$("domain-state").textContent="The host could not navigate. The world remains available below.";}
    });
    const summary=$("world-summary");
-   summary.replaceChildren(node("p",value.evidence,"uri"),node("p",value.report,"uri"),
-     node("p","Root "+value.root,"uri"),node("p","Recorded class "+value.eventType,"uri"),
-     node("p","Interpretation "+value.interpretation,"uri"),graph);
+   const counts=node("div",undefined,"count-strip");for(const [label,rows] of [["Scopes",value.scopes],["Classes",value.classes],["Entities",value.entities],["Instances",value.instances],["Facts",value.facts]])counts.append(node("span",rows.length+" "+label.toLowerCase()));
+   const identity=node("details");identity.append(node("summary","Retained evidence identity"),node("p",value.evidence,"uri"),node("p",value.report,"uri"),node("p","Root "+value.root,"uri"),node("p","Recorded class "+value.eventType,"uri"),node("p","Interpretation "+value.interpretation,"uri"));
+   summary.replaceChildren(node("h2","Recorded interpretation"),counts,graph,identity);
    const sources=node("details");sources.append(node("summary","Authorized scopes and imports ("+value.scopes.length+")"));
    const scopeItems=new Map(value.scopes.map(scope=>[scope.scope,node("details")]));
    for(const scope of value.scopes){
@@ -569,35 +875,35 @@ summary{cursor:pointer}
    const raw=node("details");raw.append(node("summary","Raw verified world record"));
    raw.addEventListener("toggle",()=>{if(raw.open&&worldCurrent(value)&&raw.childNodes.length===1)raw.append(node("pre",JSON.stringify(value,null,2)));});
    summary.append(sources,raw);
-   const classes=value.classes.map(row=>option(row.id,row.label+" · "+row.id));
+   const classes=value.classes.map(row=>option(row.id,qualifiedLabel(value.classes,row)));
    $("world-class").replaceChildren(option("","Choose a class"),...classes);
-   const relations=value.relationships.map(row=>option(row.id,row.label+" · "+row.id));
+   const relations=value.relationships.map(row=>option(row.id,qualifiedLabel(value.relationships,row)));
    $("world-relationship").replaceChildren(option("","Choose a relationship"),...relations);
-   $("world-scope").replaceChildren(option("","All scopes"),...value.scopes.filter(row=>sdkVocabulary(row.scope)).map(row=>option(row.scope,row.scope)));
-   $("world-class").value=value.classes.some(row=>row.id===preferredClass)?preferredClass:"";
+   $("world-scope").replaceChildren(option("","All scopes"),...value.scopes.filter(row=>sdkVocabulary(row.scope)).map(row=>option(row.scope,scopeLabel(row.scope))));
+   $("world-class").value=value.classes.some(row=>row.id===preferredClass)?preferredClass:(value.classes[0]?.id??"");
    $("world-relationship").value=value.relationships.some(row=>row.id===preferredRelationship)?preferredRelationship:"";
    selectWorldClass();selectWorldRelationship();
  }
- async function openWorld(evidence,previous){
+ async function openWorld(evidence,previous,linkedClass){
    clearSelection();worldMode=true;lastWorldRead=Date.now();
    const ticket=domainEpoch,task=worldTask(evidence);
    $("domain-title").textContent="Retained world";
-   if(!task){$("domain-state").textContent="Enter the exact native Sim run evidence URI.";return;}
-   $("domain-state").textContent="Reading the retained Task and exact authorized scope inputs…";
+   if(!task){$("domain-state").textContent="The selected evidence has no verified retained world address.";emptyState("World unavailable","Select another checked evidence citation.");return;}
+   $("domain-state").textContent="Reading the retained Task and exact authorized scope inputs…";emptyState("Loading retained world","Checking the exact authorized source closure.","loading-block");
    try{
      const value=checkedWorld(await read("ontology://worlds/"+task),task,evidence);
      if(ticket!==domainEpoch||!worldMode)return;
      if(previous&&(previous.revision!==value.revision||previous.interpretation!==value.interpretation)){
        throw Error("Retained interpretation changed.");
      }
-     showWorld(value,previous?.class,previous?.relationship);
-     $("domain-pin").textContent=value.domain+" · "+value.revision;
+     if(linkedClass&&(value.domain!==linkedClass.domain||value.revision!==linkedClass.revision||!value.classes.some(row=>row.id===linkedClass.term&&row.label===linkedClass.label&&row.scope===linkedClass.scope)))throw Error();
+     showWorld(value,linkedClass?.term??previous?.class,previous?.relationship);
+     $("domain-technical").hidden=false;$("domain-pin").textContent=value.domain+" · "+value.revision;
      $("domain-state").textContent="Verified retained source closure. Its declarations do not authorize native operations.";
    }catch{
-     if(ticket===domainEpoch&&worldMode){clearSelection();$("domain-title").textContent="Retained world";$("domain-state").textContent="The retained world or a required source is unavailable. Reopen its exact evidence URI.";}
+     if(ticket===domainEpoch&&worldMode){clearSelection();$("domain-title").textContent="Retained world";$("domain-state").textContent="The retained world or a required source is unavailable. Select the evidence again.";}
    }
  }
- $("world-form").addEventListener("submit",event=>{event.preventDefault();openWorld($("world-evidence").value.trim());});
  $("world-class").addEventListener("change",selectWorldClass);
  $("world-relationship").addEventListener("change",selectWorldRelationship);
  $("world-resolve").addEventListener("submit",async event=>{
@@ -613,7 +919,7 @@ summary{cursor:pointer}
      const buttons=choices.map(choice=>{
        if(choice.domain!==value.domain||choice.revision!==value.revision||choice.resource!==value.resource||
            !value.classes.some(row=>row.id===choice.term&&row.scope===choice.scope&&row.label===choice.label&&choice.label===label&&(!scope||scope===choice.scope)))throw Error();
-       return button(choice.label+" · "+choice.term,()=>{if(current()){$("world-class").value=choice.term;selectWorldClass();}});
+       return button(choices.length===1?choice.label:qualifiedLabel(choices,choice),()=>{if(current()){$("world-class").value=choice.term;selectWorldClass();}});
      });
      $("world-matches").replaceChildren(node("p",choices.length===0?"No matching class.":choices.length===1?"Exact class.":"Multiple qualified classes share this name.","muted"),...buttons);
    }catch{if(current()){
@@ -648,27 +954,49 @@ summary{cursor:pointer}
    }else return null;
    return citation.resource===uri&&citation.authoredResource===uri?uri:null;
  }
+ function authoredLine(tag,text){
+   const element=node(tag),pattern=/\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\([^)]*\)|\*([^*]+)\*/g;let offset=0;
+   for(const match of String(text).matchAll(pattern)){
+     if(match.index>offset)element.append(node("span",text.slice(offset,match.index)));
+     element.append(node(match[1]?"strong":match[2]?"code":match[4]?"em":"span",match[1]??match[2]??match[3]??match[4]));offset=match.index+match[0].length;
+   }
+   if(offset<text.length)element.append(node("span",text.slice(offset)));return element;
+ }
+ function prose(text){
+   const area=node("div",undefined,"definition-prose"),lines=String(text??"").split(/\r?\n/);let paragraph=[],list=null,code=null;
+   const flush=()=>{if(paragraph.length){area.append(authoredLine("p",paragraph.join("\n")));paragraph=[];}};
+   for(const line of lines){
+     if(/^\s*`{3}/.test(line)){flush();list=null;if(code!==null){area.append(node("pre",code.join("\n")));code=null;}else code=[];continue;}
+     if(code!==null){code.push(line);continue;}
+     if(!line.trim()){flush();list=null;continue;}
+     const heading=/^#{1,6}\s+(.+)$/.exec(line),bullet=/^\s*(?:[-*+]\s+|[0-9]+\.\s+)(.+)$/.exec(line);
+     if(heading){flush();list=null;area.append(authoredLine("h3",heading[1]));}
+     else if(bullet){flush();const tag=/^\s*[0-9]+\./.test(line)?"ol":"ul";if(!list||list.tag!==tag){list={tag,element:node(tag)};area.append(list.element);}list.element.append(authoredLine("li",bullet[1]));}
+     else if(/^>\s?/.test(line)){flush();list=null;area.append(node("blockquote",line.replace(/^>\s?/,"")));}
+     else{list=null;paragraph.push(line);}
+   }
+   flush();if(code!==null)area.append(node("pre",code.join("\n")));return area;
+ }
  function evidenceNode(citation,current){
-   const line=node("article");line.append(node("p",citation.authoredResource,"uri"));
+   const line=node("article",undefined,"evidence-card"),technical=node("details");technical.append(node("summary","Exact source details"),node("p",citation.authoredResource,"uri"));
    if(citation.simulation){
      const address=nativeEvidenceAddress(citation),proof=citation.simulation;
-     if(!address){line.append(node("p","The native evidence identity could not be established.","muted"));return line;}
+     if(!address){line.append(node("p","The native evidence identity could not be established.","muted"),technical);return line;}
      if(proof.kind==="observation"){
-       line.append(node("p","Native measurement checked by Sim","muted"),node("p",proof.eventType,"uri"),node("p",proof.entity+" · tick "+proof.tick),node("p",proof.point,"uri"));
-     }else{
-       line.append(node("p","Retained execution evidence checked by Sim","muted"));
-     }
-     line.append(node("p",proof.report,"uri"),node("p","The interpretation remains the author's claim.","muted"));
-     const status=node("p","","muted");
-     line.append(button("View native evidence",async()=>{
-       if(!current())return;
-       try{await veoveoApp.openLink("/catalog#record="+encodeURIComponent(address));}
-       catch{if(current())status.textContent="The host could not navigate. The native reference is shown above.";}
-     }),status);
-   }else if(citation.artifact)line.append(node("p","Artifact record available · "+citation.artifact.mediaType+" · "+citation.artifact.bytes+" bytes","muted"),node("p",citation.artifact.resource,"uri"),node("p","Contents and measurements remain unchecked by this read.","muted"));
-   else if(citation.receipt)line.append(node("p","Read under current access","muted"),node("p",citation.receipt.contributor.repository+" · "+citation.receipt.contributor.revision,"uri"),node("p",citation.receipt.contributor.path+" · "+citation.receipt.digest,"uri"));
-   else line.append(node("p","Authored reference. Its contents were not independently read.","muted"));
-   return line;
+       line.append(node("h3",proof.entity+" · tick "+proof.tick),node("p","Native measurement checked by Sim","muted"));technical.append(node("p",proof.eventType,"uri"),node("p",proof.point,"uri"));
+     }else line.append(node("h3","Retained execution"),node("p","Retained execution evidence checked by Sim","muted"));
+     technical.append(node("p",proof.report,"uri"));line.append(node("p","The interpretation remains the author's claim.","muted"));
+     const status=node("p","","muted"),actions=node("div",undefined,"controls");actions.append(button("View native evidence",()=>nativeNavigate(address,current,status)),
+       button("Inspect a retained world",()=>{if(current())openWorld("sim://runs/"+(proof.kind==="observation"?proof.origin:proof.run)+"/evidence");}));line.append(actions,status);
+   }else if(citation.artifact){
+     line.append(node("h3","Artifact"),node("p",citation.artifact.mediaType+" · "+citation.artifact.bytes+" bytes","muted"),node("p","Contents and measurements remain unchecked by this read.","muted"));technical.append(node("p",citation.artifact.resource,"uri"));
+   }else if(citation.receipt){
+     const member=bundle?.concepts.find(row=>row.concept.resource===citation.resource);
+     line.append(node("h3",member?.concept.label??(shortSource(citation.resource??"")||"Pinned source")),node("p","Read under current access","muted"));
+     if(member)line.append(button("Open definition",()=>{if(current())openConcept(member.concept.resource);}));
+     technical.append(node("p",citation.receipt.contributor.repository+" · "+citation.receipt.contributor.revision,"uri"),node("p",citation.receipt.contributor.path+" · "+citation.receipt.digest,"uri"));
+   }else line.append(node("h3","Authored reference"),node("p","Its contents were not independently read.","muted"));
+   line.append(technical);return line;
  }
  function exactRecord(value,selection,path){
    return object(value)&&sameSelection(value.selection,selection)&&value.summary?.path===path&&value.summary?.concept?.revision===selection.revision&&typeof value.frontmatter==="string"&&typeof value.body==="string"&&object(value.source?.logical)&&value.source.logical.repository===selection.repository&&value.source.logical.revision===selection.revision&&value.source.logical.path===(selection.root?selection.root+"/":"")+path;
@@ -677,16 +1005,13 @@ summary{cursor:pointer}
    const card=node("article");card.append(node("h3",label));
    if(!record){card.append(node("p","The exact base directory has no entry for the selected path.","muted"));return card;}
    const summary=record.summary,source=record.source;
-   card.append(node("p",summary.concept.label),node("p",summary.kind+" · "+summary.status+" · "+summary.trust+" · "+summary.freshness,"muted"));
-   if(summary.path)card.append(node("p",summary.path,"uri"));
-   card.append(node("p",summary.concept.scope,"uri"),node("p",record.selection.revision+" · "+source.digest,"uri"));
-   if(source.contributor)card.append(node("p",source.contributor.repository+" · "+source.contributor.revision+" · "+source.contributor.path,"uri"));
-   card.append(node("pre",record.frontmatter),node("pre",record.body));
-   card.append(node("h3","Cited sources"));
+   card.append(node("h2",summary.concept.label),node("p",summary.kind+" · "+summary.status+" · "+summary.trust+" · "+summary.freshness,"muted"),prose(record.body));
+   const details=node("details");details.append(node("summary","Exact source and original OKF"),node("p",summary.path,"uri"),node("p",summary.concept.scope,"uri"),node("p",record.selection.revision+" · "+source.digest,"uri"));
+   if(source.contributor)details.append(node("p",source.contributor.repository+" · "+source.contributor.revision+" · "+source.contributor.path,"uri"));
+   details.append(node("pre",record.frontmatter),node("pre",record.body));card.append(details,node("h3","Cited sources"));
    if(!record.sources?.length)card.append(node("p","No source entries.","muted"));
    for(const citation of record.sources??[])card.append(evidenceNode(citation,current));
-   if(record.describedResource)card.append(node("h3","Described asset"),evidenceNode(record.describedResource,current));
-   return card;
+   if(record.describedResource)card.append(node("h3","Described asset"),evidenceNode(record.describedResource,current));return card;
  }
  function sourceIdentity(value){
    return object(value)&&typeof value.repository==="string"&&value.repository.length===32&&/^[0-9a-f]{32}$/.test(value.repository)
@@ -731,11 +1056,11 @@ summary{cursor:pointer}
      &&JSON.stringify(record.warnings)===JSON.stringify(previous.warnings);
  }
  function withholdPeer(uri){
-   bundle={...bundle,concepts:bundle.concepts.filter(row=>row.concept.resource!==uri),incomplete:true};
+   bundle={...bundle,concepts:bundle.concepts.filter(row=>row.concept.resource!==uri),incomplete:true};neighborHistory=neighborHistory.filter(value=>value!==uri);stopGraph();
    searchEpoch++;$("matches").replaceChildren();$("search-status").textContent="Refresh the bundle to recheck results.";
-   reviewEpoch++;previewEpoch++;$("comparison").replaceChildren();$("preview").replaceChildren();
+   reviewEpoch++;$("comparison").replaceChildren();$("linked-comparison").hidden=true;
    edgeEpoch++;$("edge-controls").replaceChildren();$("edges").replaceChildren(node("p","Refresh the bundle to recheck relationships.","muted"));
-   renderBundleStatus();renderKinds();renderConcepts();
+   renderBundleStatus();renderKinds();renderConcepts();$("claim-review").open=true;
    $("claim-comparison").replaceChildren(node("p","The comparison is unavailable. Refresh the bundle to recheck access.","muted"));
  }
  $("claim-compare-form").addEventListener("submit",async event=>{
@@ -766,108 +1091,188 @@ summary{cursor:pointer}
    catch{clearClaimComparison();$("claim-comparison").replaceChildren(node("p","The comparison could not be displayed. Refresh to try again.","muted"));return;}
    $("claim-comparison").replaceChildren(grid);
  });
- $("compare-form").addEventListener("submit",async event=>{
-   event.preventDefault();if(!bundle)return;
-   const ticket=domainEpoch,version=++reviewEpoch,base={...bundle.selection},path=$("compare-path").value,proposedRevision=$("proposed-revision").value.trim(),proposed={...base,revision:proposedRevision};
-   const current=()=>ticket===domainEpoch&&version===reviewEpoch;
-   $("comparison").replaceChildren(node("p","Reading both exact revisions…","muted"));
-   try{
-     const answer=await call("compare_concept",{base,path,proposedRevision});if(!current())return;
-     if(!sameSelection(answer.base,base)||!sameSelection(answer.proposed,proposed)||answer.path!==path||!exactRecord(answer.after,proposed,path)||(answer.before!=null&&!exactRecord(answer.before,base,path)))throw Error();
-     const grid=node("div",undefined,"revision-comparison");grid.append(comparisonCard("Selected revision",answer.before,current),comparisonCard("Proposed revision",answer.after,current));
-     const tip=answer.currentDefault;$("comparison").replaceChildren(node("p",tip?"Current publisher default · "+tip.branch+" · "+tip.revision:"No current publisher default was established.","muted"),grid);
-   }catch{if(current())$("comparison").replaceChildren(node("p","Both revisions and their sources must be readable. Refresh the selection and try again.","muted"));}
- });
- $("new-draft").addEventListener("click",resetDraft);
- $("amend-draft").addEventListener("click",()=>{
-   if(!selectedRecord)return;resetDraft();const record=selectedRecord;
-   $("draft-change").value="amend";$("draft-path").value=record.summary.path;$("draft-kind").value=record.summary.kind;$("draft-title").value=record.summary.concept.label;$("draft-description").value=record.description??"";$("draft-body").value=record.body;
-   $("draft-sources").value=(record.sources??[]).filter(source=>typeof source.id==="string").map(source=>source.id+" | "+source.authoredResource).join("\n");
- });
- $("draft-cite").addEventListener("click",()=>{
-   if(!selectedRecord)return;const uri=selectedRecord.summary.concept.resource;
-   const lines=$("draft-sources").value.split(/\r?\n/).filter(line=>line.trim());
-   if(!lines.some(line=>line.trim()===uri||line.endsWith(" | "+uri)||line.endsWith("\t"+uri)))lines.push(uri);
-   $("draft-sources").value=lines.join("\n");previewEpoch++;$("preview").replaceChildren();
- });
- $("draft-target").addEventListener("click",()=>{
-   if(!selectedRecord)return;previewEpoch++;$("preview").replaceChildren();reviewTarget={selection:{...selectedRecord.selection},path:selectedRecord.summary.path};$("target-label").textContent=selectedRecord.summary.concept.resource;
- });
- $("clear-target").addEventListener("click",()=>{previewEpoch++;reviewTarget=null;$("preview").replaceChildren();$("target-label").textContent="";});
- $("draft-form").addEventListener("input",()=>{previewEpoch++;$("preview").replaceChildren();});
- $("draft-form").addEventListener("submit",async event=>{
-   event.preventDefault();if(!bundle)return;
-   const ticket=domainEpoch,version=++previewEpoch,base={...bundle.selection},path=$("draft-path").value,change=$("draft-change").value;
-   const current=()=>ticket===domainEpoch&&version===previewEpoch;
-   const sources=$("draft-sources").value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map(line=>{
-     const tab=line.indexOf("\t"),bar=line.indexOf(" | "),at=tab>0?tab:bar,separator=tab>0?1:3;
-     return at>0?{id:line.slice(0,at).trim(),resource:line.slice(at+separator).trim()}:{resource:line};
-   });
-   const branchMode=$("draft-branch-mode").value,branch=branchMode==="publisher_current"?{kind:branchMode}:{kind:branchMode,branch:$("draft-branch").value};
-   $("preview").replaceChildren(node("p","Checking the exact base and current evidence…","muted"));
-   try{
-     const answer=await call("prepare_concept",{base,branch,path,change,kind:$("draft-kind").value,title:$("draft-title").value,description:$("draft-description").value||null,body:$("draft-body").value,sources,target:reviewTarget});if(!current())return;
-     if(!sameSelection(answer.base,base)||answer.path!==path||answer.baseTip?.revision!==base.revision||(branchMode==="working_branch"&&answer.baseTip?.branch!==branch.branch)||typeof answer.file!=="string"||typeof answer.digest!=="string"||!Array.isArray(answer.sources)||(change==="amend"?!exactRecord(answer.before,base,path):answer.before!=null))throw Error();
-     const text=node("textarea");text.readOnly=true;text.rows=12;text.value=answer.file;text.setAttribute("aria-label","Prepared OKF file");
-     $("preview").replaceChildren(node("h3","Checked draft preview"),node("p","Base "+answer.baseTip.branch+" · "+answer.baseTip.revision,"uri"),node("p",path+" · "+answer.digest,"uri"),node("p","Copy this file into your Lore workspace at the stated base. Review and push it through Lore to make a proposal available. The preview has not been published.","muted"),text);
-     for(const citation of answer.sources)$("preview").append(evidenceNode(citation,current));
-     if(answer.describedResource)$("preview").append(node("h3","Review target or described asset"),evidenceNode(answer.describedResource,current));
-   }catch{if(current())$("preview").replaceChildren(node("p","The selected branch tip, change, or required evidence could not be established. Reopen the exact base before preparing another draft.","muted"));}
- });
  function renderRecord(record,current){
-   selectedRecord=record;$("compare-path").value=record.summary.path;$("amend-draft").disabled=false;$("draft-target").disabled=false;$("draft-cite").disabled=false;
-   renderClaimChoices(visibleConcepts());
-   const summary=record.summary,term=summary.concept,uri=term.resource;
-   const detail=$("detail");
-   const tags=node("div",undefined,"controls");for(const value of [summary.kind,summary.status,summary.trust,summary.freshness])tags.append(node("span",value,"pill"));
-   const graph=button("View relationships",async()=>{
-     if(!current())return;
-     try{await veoveoApp.openLink("/catalog#record="+encodeURIComponent(uri));}
-     catch{if(current())$("graph-status").textContent="The host could not navigate. The cited statements remain below.";}
-   });graph.className="primary";
+   selectedRecord=record;renderClaimChoices(visibleConcepts());const summary=record.summary,term=summary.concept,uri=term.resource,detail=$("detail");
+   const tags=node("div",undefined,"tag-row");for(const [index,value] of [summary.kind,summary.status,summary.trust,summary.freshness].entries())if(value&&value!=="unspecified")tags.append(node("span",String(value).replaceAll("_"," "),"pill "+(index===0?"kind":"")));
    const graphStatus=node("p","","muted");graphStatus.id="graph-status";
-   const source=node("section");source.append(node("h3","Source receipt"),
-     node("p",record.source.contributor.repository+" · "+record.source.contributor.revision,"uri"),
-     node("p",record.source.contributor.path+" · "+record.source.digest,"uri"));
-   const references=node("section");references.append(node("h3","Cited sources"));
-   for(const citation of record.sources??[])references.append(evidenceNode(citation,current));
-   if(record.describedResource){references.append(node("h3","Described asset"),evidenceNode(record.describedResource,current));}
-   if(!(record.sources??[]).length)references.append(node("p","No source entries.","muted"));
-   const metadata=node("details");metadata.append(node("summary","Original OKF frontmatter"),node("pre",record.frontmatter));
-   const edges=node("section");edges.append(node("h3","Directed relationships"));const listing=node("div");listing.id="edges";listing.append(node("p","Reading relationships…","muted"));const controls=node("div",undefined,"controls");controls.id="edge-controls";edges.append(listing,controls);
-   detail.replaceChildren(node("h2",term.label),tags,node("p",term.term,"uri"),node("p",uri,"uri"),graph,graphStatus,
-     node("pre",record.body),metadata,source,references,edges);
+   const graph=button("Open catalog graph",()=>nativeNavigate(uri,current,graphStatus));graph.className="graph-open";
+   const edgeSection=node("section",undefined,"graph-section"),heading=node("div",undefined,"section-heading");heading.append(node("h3","Directed relationships"),graph);
+   const listing=node("div");listing.id="edges";listing.append(node("p","Checking relationships…","loading-block"));const controls=node("div",undefined,"controls");controls.id="edge-controls";
+   edgeSection.append(heading,graphStatus,listing,controls);
+   const text=node("section",undefined,"subsection"),firstLine=record.body.split(/\r?\n/).find(line=>line.trim())??"";
+   if(!/^#{1,6}\s+Definition(?:\s+#+)?\s*$/i.test(firstLine))text.append(node("h3","Definition"));
+   text.append(prose(record.body));
+   const references=node("section",undefined,"subsection"),cards=node("div",undefined,"evidence-list");references.append(node("h3","Sources and evidence"),cards);
+   for(const citation of record.sources??[])cards.append(evidenceNode(citation,current));if(record.describedResource)cards.append(node("h3","Described asset"),evidenceNode(record.describedResource,current));
+   if(!(record.sources??[]).length&&!record.describedResource)cards.append(node("p","No source entries.","muted"));
+   const metadata=node("details",undefined,"subsection");metadata.append(node("summary","Exact definition and source receipt"),node("p",term.term,"uri"),node("p",uri,"uri"),
+     node("p",record.source.contributor.repository+" · "+record.source.contributor.revision,"uri"),node("p",record.source.contributor.path+" · "+record.source.digest,"uri"),
+     node("h3","Original OKF frontmatter"),node("pre",record.frontmatter),node("h3","Original authored text"),node("pre",record.body));
+   const headingRow=node("div",undefined,"record-heading");
+   if(neighborHistory.length){
+     const back=button("← Back",()=>{
+       if(!current())return;
+       back.disabled=true;const owner=ownedBookmark;ownedBookmark=null;
+       const local=()=>{if(!current())return;const previous=neighborHistory.pop();if(previous)openConcept(previous,"back",canBookmark()?"replace":false);};
+       if(canBookmark()&&owner?.uri===selectedUri&&owner.epoch===locationEpoch){
+         void veoveoApp.changeLocation("close",owner.args).catch(local);
+       }else local();
+     });back.className="graph-back";headingRow.append(back);
+   }
+   headingRow.append(node("h2",term.label,"detail-title"));detail.replaceChildren(headingRow,tags);
+   if(typeof record.description==="string"&&record.description.trim())detail.append(node("p",record.description,"record-summary"));
+   detail.append(edgeSection,text,references,metadata);
    for(const warning of record.warnings??[])detail.append(node("p",warning,"muted"));
  }
+ function nativePath(value,empty=false){
+   return typeof value==="string"&&new TextEncoder().encode(value).byteLength<=512&&
+     (value===""?empty:value.split("/").length<=16&&value.split("/").every(part=>part&&part!=="."&&part!==".."&&!/[\\\x00-\x1f\x7f-\x9f]/.test(part)));
+ }
+ function exactSelection(value){
+   return object(value)&&Object.keys(value).sort().join(",")==="repository,revision,root"&&typeof value.repository==="string"&&/^[0-9a-f]{32}$/.test(value.repository)&&typeof value.revision==="string"&&/^[0-9a-f]{64}$/.test(value.revision)&&nativePath(value.root,true);
+ }
+ function nativeConceptParts(uri){
+   if(typeof uri!=="string"||uri.length>3072||/[\x00-\x20\x7f?#\\]/.test(uri))return null;
+   const match=/^ontology:\/\/concepts\/([0-9a-f]{32})\/([0-9a-f]{64})\/([A-Za-z0-9_-]{1,683})\/(.+)$/.exec(uri);
+   if(!match)return null;
+   try{
+     if(new URL(uri).href!==uri)return null;
+     const key=match[3],encoded=key.replaceAll("-","+").replaceAll("_","/");
+     const raw=key==="_"?"":atob(encoded);
+     if(key!=="_"&&btoa(raw).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"")!==key)return null;
+     const root=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(Uint8Array.from(raw,char=>char.charCodeAt(0)));
+     const segments=match[4].split("/").map(decodeURIComponent);
+     if(segments.some(segment=>segment.includes("/")))return null;
+     const selection={repository:match[1],revision:match[2],root},path=segments.join("/");
+     return exactSelection(selection)&&nativePath(path)?{selection,path}:null;
+   }catch{return null;}
+ }
+ function nativeConcept(uri){return nativeConceptParts(uri)!==null;}
+ function canBookmark(){return locationWritable&&typeof veoveoApp.changeLocation==="function"&&Boolean(veoveoApp.appLocation?.());}
+ function markLocationDisplay(record){
+   if(!canBookmark())return;
+   if(locationArgs.concept&&locationArgs.concept!==record.summary.concept.resource)return;
+   if(locationArgs.repository&&!sameSelection(locationArgs,record.selection))return;
+   locationDisplayedUri=record.summary.concept.resource;
+ }
+ async function writeBookmark(record,current,action,predecessor){
+   if(!canBookmark()||!current())return;
+   const generation=locationEpoch,concept=record.summary.concept.resource,parts=nativeConceptParts(concept);
+   if(!parts||!sameSelection(parts.selection,record.selection)||parts.path!==record.summary.path)return;
+   if(locationPending)await locationPending;
+   if(generation!==locationEpoch||!current()||!canBookmark())return;
+   const args={...record.selection,concept};
+   if(Object.keys(locationArgs).length===4&&Object.keys(args).every(key=>args[key]===locationArgs[key])){locationDisplayedUri=concept;return;}
+   const previousUri=locationDisplayedUri;
+   const pending=veoveoApp.changeLocation(action,args).then(()=>{
+     if(generation!==locationEpoch)return;
+     locationArgs=args;locationDisplayedUri=concept;
+     if(current()&&action==="push"&&predecessor&&previousUri===predecessor)ownedBookmark={uri:concept,args,epoch:generation};
+   }).catch(()=>{if(current())$("status").textContent="The browser address could not be updated.";});
+   locationPending=pending;await pending;if(locationPending===pending)locationPending=null;
+ }
+ async function openExact(selection,{auto=true,label="Linked exact revision"}={}){
+   clearSelection();const ticket=domainEpoch;$("domain-title").textContent=label;$("domain-state").textContent="Reading the exact authorized revision…";
+   emptyState("Loading definitions","Checking the linked revision under current access.","loading-block");
+   try{const answer=await call("review_bundle",selection);if(ticket!==domainEpoch)return false;
+     if(!sameSelection(answer.selection,selection))throw Error();
+     showBundle(answer,label,"Exact revision review",{auto});return true;
+   }catch{if(ticket===domainEpoch)unavailable("The linked revision or its required sources are unavailable.");return false;}
+ }
+ async function openLinkedConcept(uri,expected,currentOnly=false,expectedSelection=null){
+   clearSelection();const ticket=domainEpoch;$("domain-title").textContent="Linked definition";
+   emptyState("Loading definition","Reading the linked definition and bundle under current access.","loading-block");
+   try{
+     const record=await read(uri);if(ticket!==domainEpoch)return;
+     const concept=record.summary?.concept,selection=record.selection,parts=nativeConceptParts(uri);
+     if(!parts||!exactSelection(selection)||!sameSelection(parts.selection,selection)||parts.path!==record.summary?.path||expectedSelection&&!sameSelection(expectedSelection,selection)||concept?.resource!==uri||expected&&!["resource","term","label","domain","scope","revision"].every(key=>concept[key]===expected[key]))throw Error();
+     if(currentOnly){
+       const owner="ontology://domains/"+selection.repository,current=await read(owner);if(ticket!==domainEpoch)return;
+       const view=checkedCurrent(current,owner,null,selection);
+       currentMode=true;selectedPublisher=current.domain;selectedDomain=owner;
+       showBundle(view,current.domain.label,"Current default branch · "+current.defaultBranch,{auto:false});
+     }else{
+       const result=await call("review_bundle",selection);if(ticket!==domainEpoch)return;
+       if(!sameSelection(result.selection,selection))throw Error();
+       showBundle(result,"Linked exact revision","Exact revision review",{auto:false});
+     }
+     const member=conceptMember(concept);if(!checkedClaim(record,member,selection))throw Error();
+     selectedUri=uri;lastRecordRead=Date.now();renderConcepts();const recordTicket=++recordEpoch,current=()=>ticket===domainEpoch&&recordTicket===recordEpoch&&selectedUri===uri;
+     renderRecord(record,current);await relationshipPage(uri,current,null,[]);if(current())markLocationDisplay(record);
+   }catch{if(ticket===domainEpoch)unavailable("The linked definition or its required sources are unavailable.");}
+ }
+ async function linkedResolution(query){
+   clearSelection();const ticket=domainEpoch;$("domain-title").textContent="Linked definition";emptyState("Resolving definition","Checking the linked term under current access.","loading-block");
+   try{
+     const answer=await call("resolve_concept",query);if(ticket!==domainEpoch)return;
+     if(!["exact","ambiguous","missing"].includes(answer?.status))throw Error();
+     const choices=answer.status==="exact"?[answer.concept]:answer.status==="ambiguous"?answer.choices:[];
+     if(!Array.isArray(choices)||choices.some(row=>!object(row)||typeof row.label!=="string"||typeof row.term!=="string"||typeof row.resource!=="string"))throw Error();
+     const select=choice=>{
+       if(ticket!==domainEpoch)return;
+       if(nativeConcept(choice.resource))openLinkedConcept(choice.resource,choice,!query.revision);
+       else if(choice.resource.startsWith("ontology://worlds/")&&nativeUuid(choice.resource.slice("ontology://worlds/".length))){
+         openWorld("sim://runs/"+choice.resource.slice("ontology://worlds/".length)+"/evidence",undefined,choice);
+       }else unavailable("The linked definition has no supported review address.");
+     };
+     if(choices.length===1){select(choices[0]);return;}
+     if(!choices.length){emptyState("No matching definition","The linked term has no exact readable definition.");return;}
+     const area=$("empty-explorer");emptyState("Multiple matching definitions","Choose the qualified definition you want to inspect.");
+     for(const choice of choices)area.append(button(qualifiedLabel(choices,choice),()=>select(choice)));
+   }catch{if(ticket===domainEpoch)unavailable("The linked definition could not be reconciled under current access.");}
+ }
+ async function linkedComparison(args){
+   const base=args.base,proposed={...base,revision:args.proposedRevision},path=args.path;
+   const expected=domainEpoch+1,opened=await openExact(base,{auto:false});if(!opened||domainEpoch!==expected||!bundle||selectedUri)return;
+   const ticket=domainEpoch,version=++reviewEpoch,current=()=>ticket===domainEpoch&&version===reviewEpoch;
+   $("linked-comparison").hidden=false;$("comparison").replaceChildren(node("p","Reading both linked exact revisions…","loading-block"));
+   try{
+     const answer=await call("compare_concept",{base,path,proposedRevision:args.proposedRevision});if(!current())return;
+     if(!sameSelection(answer.base,base)||!sameSelection(answer.proposed,proposed)||answer.path!==path||!exactRecord(answer.after,proposed,path)||(answer.before!=null&&!exactRecord(answer.before,base,path)))throw Error();
+     const grid=node("div",undefined,"revision-comparison");grid.append(comparisonCard("Base revision",answer.before,current),comparisonCard("Compared revision",answer.after,current));
+     $("comparison").replaceChildren(grid);
+   }catch{if(current())$("comparison").replaceChildren(node("p","One of the linked revisions is unavailable.","muted"));}
+ }
+ function contextAction(args){
+   if(!object(args))return null;
+   const keys=Object.keys(args).sort().join(",");
+   if(keys==="concept"||keys==="concept,repository,revision,root"){
+     const parts=nativeConceptParts(args.concept);
+     if(!parts)return null;
+     const selection=keys==="concept"?parts.selection:{repository:args.repository,revision:args.revision,root:args.root};
+     if(!exactSelection(selection)||!sameSelection(parts.selection,selection))return null;
+     return ()=>openLinkedConcept(args.concept,undefined,false,selection);
+   }
+   if(exactSelection(args))return ()=>openExact(args);
+   if(exactSelection(args.selection)&&object(args.query)&&Object.keys(args).every(key=>["selection","query","current"].includes(key))&&(args.current===undefined||typeof args.current==="boolean")){
+     if(args.current)return ()=>openDomain({owner:"ontology://domains/"+args.selection.repository,label:"Linked current publisher"},{expectedSelection:args.selection});
+     return ()=>openExact(args.selection);
+   }
+   if(exactSelection(args.base)&&typeof args.path==="string"&&args.path.length<=4096&&/^[0-9a-f]{64}$/.test(args.proposedRevision??"")&&Object.keys(args).sort().join(",")==="base,path,proposedRevision")return ()=>linkedComparison(args);
+   if(object(args.selector)&&Object.keys(args).every(key=>["selector","domain","scope","revision"].includes(key))){
+     const key=args.selector.kind;if(["label","term"].includes(key)&&Object.keys(args.selector).length===2&&typeof args.selector[key]==="string"&&args.selector[key].length<=4096)return ()=>linkedResolution(args);
+   }
+   if(object(args.filters)&&nativeConcept(args.filters.subject)&&Object.keys(args).every(key=>["filters","limit","cursor"].includes(key)))return ()=>openLinkedConcept(args.filters.subject);
+   return null;
+ }
+ function restoreContext(args,initial=false){
+   const keys=object(args)?Object.keys(args):[];
+   locationEpoch++;ownedBookmark=null;locationPending=null;locationDisplayedUri=null;locationWritable=object(args)&&keys.every(key=>["concept","repository","revision","root"].includes(key));locationArgs=locationWritable?{...args}:{};
+   const listInput=object(args)&&keys.includes("limit")&&keys.every(key=>key==="limit"||key==="cursor")&&Number.isSafeInteger(args.limit)&&args.limit>0&&(args.cursor===undefined||typeof args.cursor==="string");
+   if(object(args)&&keys.length===0||listInput){cursor=null;previous=[];clearSelection();page();return;}
+   const action=contextAction(args);
+   if(initial)page();
+   if(action)action();else unavailable("The linked location is invalid. Choose a readable publisher or definition.");
+ }
+ veoveoApp.onToolInput?.(args=>{if(initialized)restoreContext(args);else pendingContext={args};});
  async function recheck(){
    if(!initialized||!bundle||rechecking||Date.now()-lastRecordRead<5000)return;
-   rechecking=true;lastRecordRead=Date.now();
-   const uri=selectedUri,publisher=selectedPublisher,selection=bundle.selection,expectedEpoch=domainEpoch+1,expectedRecord=recordEpoch+1;
-   const editIds=["draft-path","draft-title","draft-description","draft-body","draft-sources","draft-kind","draft-change","draft-branch-mode","draft-branch","compare-path","proposed-revision"];
-   const edits=Object.fromEntries(editIds.map(id=>[id,$(id).value]));const target=reviewTarget;
-   const restore=()=>{
-     if(target&&(!selectedRecord||!sameSelection(target.selection,selectedRecord.selection)||target.path!==selectedRecord.summary.path))return;
-     for(const id of editIds)$(id).value=edits[id];reviewTarget=target;
-     $("target-label").textContent=target?selectedRecord.summary.concept.resource:"";
-   };
-   // Fence outstanding concept and search replies while the selected bundle is re-admitted.
+   rechecking=true;lastRecordRead=Date.now();const uri=selectedUri,publisher=selectedPublisher,selection=bundle.selection,label=$("domain-title").textContent,expectedEpoch=domainEpoch+1,history=[...neighborHistory],owner=ownedBookmark;
    try{
-     if(currentMode)await openDomain(publisher);
-     else{
-       clearSelection();const ticket=domainEpoch;
-       try{
-         const value=await call("review_bundle",selection);
-         if(ticket!==domainEpoch)return;
-         if(!sameSelection(value.selection,selection))throw Error();
-         showBundle(value,selection.repository,"Explicit revision review");
-       }catch{if(ticket===domainEpoch)unavailable("The selected revision is unavailable.");}
-     }
-     if(domainEpoch===expectedEpoch&&recordEpoch===expectedRecord&&bundle&&sameSelection(bundle.selection,selection)){
-       if(uri&&bundle.concepts.some(row=>row.concept.resource===uri)){
-         const task=openConcept(uri),expectedPreview=previewEpoch;
-         await task;
-         if(domainEpoch===expectedEpoch&&recordEpoch===expectedRecord+1&&previewEpoch===expectedPreview&&selectedUri===uri&&selectedRecord)restore();
-       }else if(!uri&&!target){restore();}
+     if(currentMode)await openDomain(publisher,{auto:false});else await openExact(selection,{auto:false,label});
+     if(domainEpoch===expectedEpoch&&bundle&&sameSelection(bundle.selection,selection)&&!selectedUri&&uri&&bundle.concepts.some(row=>row.concept.resource===uri)){
+       neighborHistory=history.filter(value=>bundle.concepts.some(row=>row.concept.resource===value));await openConcept(uri,"restore");
+       if(domainEpoch===expectedEpoch&&selectedUri===uri&&selectedRecord&&owner?.uri===uri&&owner.epoch===locationEpoch&&locationArgs.concept===uri)ownedBookmark=owner;
      }
    }finally{rechecking=false;}
  }
@@ -875,7 +1280,7 @@ summary{cursor:pointer}
  document.addEventListener("visibilitychange",()=>{if(!document.hidden){if(worldMode)recheckWorld();else recheck();}});
  window.setInterval?.(recheckWorld,60000);
  async function start(){
-   try{await veoveoApp.connect("Ontology");initialized=true;await page();}
+   try{await veoveoApp.connect("Ontology");initialized=true;const context=pendingContext;pendingContext=null;if(context)restoreContext(context.args,true);else page();}
    catch{$("status").textContent="The review App could not connect to its host.";}
  }
  start();

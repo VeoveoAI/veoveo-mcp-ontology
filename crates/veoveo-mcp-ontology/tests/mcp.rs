@@ -539,6 +539,8 @@ async fn typed_discovery_review_relations_search_and_revocation_use_native_exact
         let resolver=listed["result"]["tools"].as_array().unwrap().iter().find(|tool|tool["name"]=="resolve_concept").unwrap();
         assert_eq!(resolver["_meta"]["ui"]["resourceUri"],"ui://ontology/review");
         assert_eq!(resolver["_meta"]["ai.veoveo/ontology"]["domainTool"],"list_domains");
+        let prepare=listed["result"]["tools"].as_array().unwrap().iter().find(|tool|tool["name"]=="prepare_concept").unwrap();
+        assert!(prepare["_meta"].get("ui").is_none(),"native preparation remains an agent tool");
         let templates=mesh.request("ontology","resources/templates/list",json!({})).await;
         let record_template=templates["result"]["resourceTemplates"].as_array().unwrap().iter()
             .find(|entry|entry["uriTemplate"]=="ontology://concepts/{repository}/{revision}/{root_key}/{+path}").unwrap();
