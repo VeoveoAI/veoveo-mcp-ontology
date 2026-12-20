@@ -238,6 +238,19 @@ struct Scope {
     sources: BTreeMap<RelativePath, BTreeSet<RelativePath>>,
     dependencies: BTreeMap<RelativePath, BTreeSet<RelativePath>>,
 }
+/// Only explicit evidence and described resources are claim dependencies.
+/// The flag distinguishes a derived source from a described resource.
+fn claim_references(doc: &Document) -> impl Iterator<Item = (&str, bool)> {
+    doc.sources
+        .iter()
+        .map(|source| (source.resource.as_str(), true))
+        .chain(
+            doc.resource
+                .iter()
+                .map(|resource| (resource.as_str(), false)),
+        )
+}
+
 type Claim = (BundleSelection, RelativePath);
 struct Resolver<'a> {
     reader: &'a Reader,
@@ -363,15 +376,7 @@ impl<'a> Resolver<'a> {
             self.active.insert(key.clone());
             let scope = &self.scopes[&selection];
             let doc = &scope.docs[&path];
-            let references = doc
-                .sources
-                .iter()
-                .map(|source| (source.resource.as_str(), true))
-                .chain(
-                    doc.resource
-                        .iter()
-                        .map(|resource| (resource.as_str(), false)),
-                )
+            let references = claim_references(doc)
                 .map(|(raw, derived)| (raw.to_owned(), derived))
                 .collect::<Vec<_>>();
             self.prefetch_simulation(
@@ -577,6 +582,64 @@ impl<'a> Resolver<'a> {
         self.native.insert(raw.to_owned(), result);
         Ok(visible)
     }
+    /// Establish the requested receipt from the claim itself or a complete
+    /// admitted claim that explicitly depends on this supporting file.
+    async fn source(
+        &mut self,
+        selection: &BundleSelection,
+        path: &RelativePath,
+    ) -> Result<SourceReceipt, ReadError> {
+        if !self.file(selection, path).await? {
+            return Err(ReadError::Unavailable);
+        }
+        let admitted = if self.decode(selection, path)? {
+            self.claim(selection.clone(), path.clone()).await?
+        } else if self.scopes[selection].invalid.contains(path) {
+            false
+        } else {
+            self.supported(selection, path).await?
+        };
+        if !admitted {
+            return Err(ReadError::Unavailable);
+        }
+        Ok(self.scopes[selection].scan.files[path].receipt.clone())
+    }
+
+    async fn supported(
+        &mut self,
+        selection: &BundleSelection,
+        path: &RelativePath,
+    ) -> Result<bool, ReadError> {
+        let candidates = self.scopes[selection]
+            .scan
+            .paths
+            .iter()
+            .filter(|candidate| okf::candidate(candidate))
+            .cloned()
+            .collect::<Vec<_>>();
+        for candidate in candidates {
+            // Inspect the bounded local document before following its
+            // dependencies. Unrelated claims need no native owner reads.
+            if !self.file(selection, &candidate).await? || !self.decode(selection, &candidate)? {
+                continue;
+            }
+            let scope = &self.scopes[selection];
+            let names_source = claim_references(&scope.docs[&candidate]).any(|(raw, _)| {
+                matches!(
+                    okf::reference(&candidate, raw, &scope.scan.paths, false),
+                    Ok(Reference::Path(target)) if &target == path
+                )
+            });
+            if names_source
+                && self.claim(selection.clone(), candidate.clone()).await?
+                && self.scopes[selection].dependencies[&candidate].contains(path)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     async fn observe(&mut self, selection: &BundleSelection) -> Result<(), ReadError> {
         self.scope(selection).await?;
         let paths = self.scopes[selection]
@@ -728,6 +791,18 @@ impl Bundle {
         .await
         .map_err(|_| ReadError::Incomplete)?
     }
+    pub(crate) async fn read_source(
+        reader: &Reader,
+        selection: &BundleSelection,
+        path: &RelativePath,
+    ) -> Result<SourceReceipt, ReadError> {
+        tokio::time::timeout(DEADLINE, async {
+            Resolver::new(reader).source(selection, path).await
+        })
+        .await
+        .map_err(|_| ReadError::Incomplete)?
+    }
+
     pub(crate) async fn check_preview(
         reader: &Reader,
         selection: &BundleSelection,

@@ -49,6 +49,8 @@ const ROOT: &str = "knowledge";
 
 struct NativeState {
     simulation: bool,
+    source_receipts: bool,
+    denied_source_path: Option<&'static str>,
     withdraw_world_contributor_after_read: bool,
     opted: bool,
     root_granted: bool,
@@ -64,6 +66,8 @@ impl Default for NativeState {
     fn default() -> Self {
         Self {
             simulation: false,
+            source_receipts: false,
+            denied_source_path: None,
             withdraw_world_contributor_after_read: false,
             opted: true,
             root_granted: true,
@@ -116,6 +120,7 @@ fn corpus(
     repository: &str,
     selector: &str,
     simulation: bool,
+    source_receipts: bool,
 ) -> BTreeMap<&'static str, &'static str> {
     if repository == Q {
         return BTreeMap::from([
@@ -206,6 +211,33 @@ fn corpus(
         ]);
         let independent = entries.remove("independent-artifact.md").unwrap();
         entries.insert("z-independent-artifact.md", independent);
+    }
+    if source_receipts {
+        entries.extend([
+            ("a-dependent-support.md", "---\ntype: Finding\nsources: [{resource: /multiple-support.txt}, {resource: /native-only-support.txt}, {resource: 'sim://runs/019a5b30-0000-7000-8000-000000001001/events/run-abababababababababababababababab:1'}]\n---\nRequires a native observation."),
+            ("b-local-support.md", "---\ntype: Reference\nresource: /multiple-support.txt\n---\nIndependent supporting witness."),
+            ("described-support.md", "---\ntype: Reference\nresource: /described-only.txt\n---\nAn explicitly described file."),
+            ("plain-support.md", "---\ntype: Reference\nsources: {resource: /ordinary-markdown.md}\n---\nUses ordinary Markdown as evidence."),
+            ("support-cycle.md", "---\ntype: Finding\nsources: [{resource: /cycle-only.txt}, {resource: /cycle-a.md}]\n---\nA cyclic claim is not evidence."),
+            ("navigation.md", "---\ntype: Concept\n---\n[An ordinary link](/navigation-only.txt)."),
+            ("replacement.md", "---\ntype: Concept\nstatus: deprecated\nsuperseded_by: /replacement-only.txt\n---\nA replacement hint."),
+            ("malformed-witness.md", "---\ntype: Finding\nsources: {resource: /malformed-only.txt}\ninvalid: [\n---\nInvalid YAML."),
+            ("invalid-reference.md", "---\ntype: Reference\nsources: {resource: /malformed-witness.md}\n---\nReferences an invalid concept."),
+            ("ambiguous-support.md", "---\ntype: Reference\nsources: {resource: /ambiguous-%61.txt}\n---\nAmbiguous percent spelling."),
+            ("encoded-support.md", "---\ntype: Reference\nsources: {resource: /encoded-%61.txt}\n---\nUnique percent spelling."),
+            ("ambiguous-a.txt", "Decoded path."),
+            ("ambiguous-%61.txt", "Literal percent path."),
+            ("encoded-a.txt", "Uniquely decoded path."),
+            ("multiple-support.txt", "Independent and native-dependent witnesses."),
+            ("native-only-support.txt", "Evidence requiring the native witness."),
+            ("described-only.txt", "Described supporting file."),
+            ("ordinary-markdown.md", "Ordinary Markdown without concept frontmatter."),
+            ("cycle-only.txt", "A cyclic dependent file."),
+            ("navigation-only.txt", "Ordinary link target."),
+            ("replacement-only.txt", "Replacement hint target."),
+            ("malformed-only.txt", "Malformed witness target."),
+            ("orphan.txt", "No admitted witness."),
+        ]);
     }
     if selector[1..] == next_revision() {
         entries.insert(
@@ -361,14 +393,22 @@ async fn file(
         return StatusCode::NOT_FOUND.into_response();
     }
     if path == ROOT {
-        let mut entries = corpus(&repository, &selector, state.simulation)
-            .iter()
-            .map(|(name, bytes)| json!({"name":name,"type":"file","size":bytes.len()}))
-            .collect::<Vec<_>>();
+        let mut entries = corpus(
+            &repository,
+            &selector,
+            state.simulation,
+            state.source_receipts,
+        )
+        .iter()
+        .map(|(name, bytes)| json!({"name":name,"type":"file","size":bytes.len()}))
+        .collect::<Vec<_>>();
         if repository == P {
             entries.push(json!({"name":"evidence","type":"link","size":0}));
         }
         return directory(&repository, &selector, path, entries, &state);
+    }
+    if repository == P && state.denied_source_path == Some(path) {
+        return StatusCode::NOT_FOUND.into_response();
     }
     if repository == P && path == "knowledge/evidence" {
         if !state.contributor_granted {
@@ -401,7 +441,12 @@ async fn file(
     let Some(name) = path.strip_prefix("knowledge/") else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let content = corpus(&repository, &selector, state.simulation);
+    let content = corpus(
+        &repository,
+        &selector,
+        state.simulation,
+        state.source_receipts,
+    );
     let Some(body) = content.get(name) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -850,6 +895,165 @@ fn concept_uri(path: &str) -> String {
 async fn simulation_bundle(fixture: &SimulationFixture) -> Value {
     let uri = format!("ontology://domains/{P}");
     contents(&read(&fixture.mesh, &uri).await, &uri)["bundle"].clone()
+}
+
+fn source_uri(path: &str) -> String {
+    concept_uri(path).replacen("ontology://concepts/", "ontology://sources/", 1)
+}
+
+#[tokio::test]
+async fn source_receipts_do_not_observe_unrelated_native_claims() {
+    tokio::time::timeout(Duration::from_secs(90), async {
+        let fixture = SimulationFixture::start(true).await;
+        let mesh = &fixture.mesh;
+        // The same source URIs are readable with unrelated native observations
+        // and artifacts refused. Neither owner should receive a call.
+        fixture.owner.lock().unwrap().denied_event = true;
+        fixture.artifact.lock().unwrap().denied = true;
+
+        let uri = source_uri("term.md");
+        let receipt = contents(&read(mesh, &uri).await, &uri);
+        assert_eq!(receipt["logical"]["path"], "knowledge/term.md");
+        assert_eq!(receipt["logical"]["revision"], revision());
+        assert_eq!(receipt["logical"], receipt["contributor"]);
+        assert!(fixture.owner.lock().unwrap().reads.is_empty());
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+        assert!(
+            fixture
+                .native
+                .lock()
+                .unwrap()
+                .reads
+                .iter()
+                .all(|(_, _, path)| {
+                    path != "knowledge/derived.md" && path != "knowledge/fork.md"
+                }),
+            "optional navigation links are not receipt dependencies"
+        );
+
+        let proof = source_uri("evidence/proof.txt");
+        let supporting = contents(&read(mesh, &proof).await, &proof);
+        assert_eq!(supporting["logical"]["repository"], P);
+        assert_eq!(supporting["logical"]["revision"], revision());
+        assert_eq!(supporting["contributor"]["repository"], C);
+        assert_eq!(
+            supporting["contributor"]["revision"],
+            contributor_revision()
+        );
+        assert_eq!(supporting["contributor"]["path"], "source/proof.txt");
+        assert_eq!(supporting["bytes"], "synthetic proof bytes".len());
+        assert!(fixture.owner.lock().unwrap().reads.is_empty());
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+
+        // An earlier receipt grants no subsequent access to its contributor.
+        fixture.native.lock().unwrap().contributor_granted = false;
+        assert_eq!(read(mesh, &proof).await["error"]["code"], -32602);
+        assert_eq!(contents(&read(mesh, &uri).await, &uri), receipt);
+        fixture.native.lock().unwrap().contributor_granted = true;
+        fixture.native.lock().unwrap().wrong_contributor_bytes = true;
+        assert!(read(mesh, &proof).await["error"].is_object());
+        fixture.native.lock().unwrap().wrong_contributor_bytes = false;
+        assert_eq!(contents(&read(mesh, &proof).await, &proof), supporting);
+        assert!(fixture.owner.lock().unwrap().reads.is_empty());
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn supporting_receipts_require_an_admitted_explicit_witness() {
+    tokio::time::timeout(Duration::from_secs(90), async {
+        let fixture = SimulationFixture::start(true).await;
+        let mesh = &fixture.mesh;
+        fixture.native.lock().unwrap().source_receipts = true;
+        fixture.owner.lock().unwrap().denied_event = true;
+
+        for path in [
+            "described-only.txt",
+            "ordinary-markdown.md",
+            "encoded-a.txt",
+        ] {
+            let uri = source_uri(path);
+            let receipt = contents(&read(mesh, &uri).await, &uri);
+            assert_eq!(receipt["logical"]["path"], format!("knowledge/{path}"));
+        }
+        assert!(fixture.owner.lock().unwrap().reads.is_empty());
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+
+        // Only the first matching witness needs a native observation.
+        // Refusing that claim does not hide an independently described file.
+        let multiple = source_uri("multiple-support.txt");
+        let original = contents(&read(mesh, &multiple).await, &multiple);
+        {
+            let state = fixture.owner.lock().unwrap();
+            assert_eq!(state.reads, [simulation::POINT]);
+        }
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+
+        let required = source_uri("native-only-support.txt");
+        assert_eq!(read(mesh, &required).await["error"]["code"], -32602);
+        fixture.native.lock().unwrap().denied_source_path = Some("knowledge/b-local-support.md");
+        assert_eq!(read(mesh, &multiple).await["error"]["code"], -32602);
+        fixture.native.lock().unwrap().denied_source_path = None;
+        assert_eq!(contents(&read(mesh, &multiple).await, &multiple), original);
+
+        // The earlier failed matching witness does not authorize a cached
+        // receipt. The current event grant is checked even after restoration.
+        fixture.owner.lock().unwrap().denied_event = false;
+        let native = contents(&read(mesh, &required).await, &required);
+        fixture.owner.lock().unwrap().denied_event = true;
+        assert_eq!(read(mesh, &required).await["error"]["code"], -32602);
+        fixture.owner.lock().unwrap().denied_event = false;
+        assert_eq!(contents(&read(mesh, &required).await, &required), native);
+
+        fixture.owner.lock().unwrap().reads.clear();
+        for path in [
+            "cycle-only.txt",
+            "navigation-only.txt",
+            "replacement-only.txt",
+            "malformed-only.txt",
+            "malformed-witness.md",
+            "ambiguous-a.txt",
+            "orphan.txt",
+            "revision-cycle.md",
+        ] {
+            let uri = source_uri(path);
+            let answer = read(mesh, &uri).await;
+            assert_eq!(answer["error"]["code"], -32602, "{path}");
+            assert!(answer["result"].is_null());
+        }
+        assert!(fixture.owner.lock().unwrap().reads.is_empty());
+
+        // A described native observation is a real dependency even without
+        // an explicit sources field. Only that owner is reached.
+        let described = source_uri("feedback-event.md");
+        let feedback = contents(&read(mesh, &described).await, &described);
+        assert_eq!(fixture.owner.lock().unwrap().reads, [simulation::POINT]);
+        fixture.owner.lock().unwrap().denied_event = true;
+        assert_eq!(read(mesh, &described).await["error"]["code"], -32602);
+        fixture.owner.lock().unwrap().denied_event = false;
+        assert_eq!(
+            contents(&read(mesh, &described).await, &described),
+            feedback
+        );
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+
+        // The next exact revision describes a prior concept with an Artifact
+        // source. Reopen that actual prior closure, without scanning its peers.
+        fixture.owner.lock().unwrap().reads.clear();
+        let prior = source_uri("feedback.md").replace(&revision(), &next_revision());
+        let next = contents(&read(mesh, &prior).await, &prior);
+        assert_eq!(next["logical"]["revision"], next_revision());
+        assert!(fixture.owner.lock().unwrap().reads.is_empty());
+        assert_eq!(fixture.artifact.lock().unwrap().reads, [artifact::FIRST]);
+        fixture.artifact.lock().unwrap().denied = true;
+        assert_eq!(read(mesh, &prior).await["error"]["code"], -32602);
+        fixture.artifact.lock().unwrap().denied = false;
+        assert_eq!(contents(&read(mesh, &prior).await, &prior), next);
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

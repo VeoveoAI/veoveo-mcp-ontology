@@ -253,6 +253,21 @@ Apply this rule when a caller opens a saved receipt URI or uses it as a
 relationship subject. A bare path that Lore could read does not establish
 that it is evidence for a visible concept.
 
+An exact receipt read establishes only the requested file's eligibility.
+Use the same bounded logical tree scan and resolution of canonical source
+locators. For a decoded concept, admit its complete dependency closure,
+including native evidence. Ordinary navigation and replacement links are
+optional and do not determine receipt eligibility. For a supporting file,
+read and decode candidate documents to find explicit sources or described
+resources that resolve to that exact path in the selected bundle. Admit
+the entire claim of each such candidate until one establishes the file as
+a checked dependency. A denied claim cannot authorize the file, and a
+separately admitted claim may still establish the same dependency. Invalid
+concepts and unreferenced files read as unavailable. Keep the existing
+request-local file, byte, directory, claim and native-call bounds, cycle
+checks and deadline. Do not retain admission across requests. Complete
+relationship traversal still observes the admitted bundle for its edges.
+
 ### Evidence from a reviewed concept
 
 A response to a prior claim identifies the exact concept that was

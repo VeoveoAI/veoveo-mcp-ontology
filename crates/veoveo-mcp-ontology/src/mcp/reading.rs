@@ -239,10 +239,8 @@ pub(super) async fn source(
     read: ReadSource,
     context: Context,
 ) -> Result<SourceReceipt, McpError> {
-    Bundle::load(&domain.reader(&context)?, read.selection)
+    Bundle::read_source(&domain.reader(&context)?, &read.selection, &read.path)
         .await
-        .map_err(error)?
-        .source_receipt(&read.path)
         .map_err(error)
 }
 
