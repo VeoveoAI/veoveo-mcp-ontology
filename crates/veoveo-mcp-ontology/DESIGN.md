@@ -377,6 +377,19 @@ collection SDK search and other operations requiring completeness must
 decline an incomplete selection. A user can open a single domain or an
 exact concept independently of that search.
 
+An exact read has no partial-result field. If a required proof could
+not be checked, return the existing generic internal error (`-32603`)
+without the record, receipt or owner error. A definitive refusal with
+no incomplete check keeps the existing unavailable response (`-32602`).
+This distinction also applies to a dependency of a dependency, an exact
+description, a source file supported by a claim and the evidence needed
+for comparison or preview. A complete proof of a supporting file through
+one authorized claim is sufficient. A failing optional link cannot make
+an independently established fact unreadable. A relationship page needs
+a complete set in the requested direction. Refuse an incomplete set
+before exposing membership or a page token. Never turn an unsuccessful
+proof into an assertion of absence, or a reason to reuse an old receipt.
+
 Reading an Artifact record establishes the identity and availability of
 a retained product. That read alone establishes neither the contents of
 the file nor the result of a scientific measurement. To report a checked

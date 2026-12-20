@@ -455,6 +455,16 @@ impl<'a> Resolver<'a> {
         };
         Ok(visible.then_some(reference))
     }
+    /// Exact negative results carry the read phase's completeness. A
+    /// successful claim or supporting witness remains readable independently.
+    async fn missing_required_proof(&self) -> ReadError {
+        if self.reader.incomplete().await {
+            ReadError::Incomplete
+        } else {
+            ReadError::Unavailable
+        }
+    }
+
     async fn preview_reference(
         &mut self,
         selection: &BundleSelection,
@@ -463,10 +473,9 @@ impl<'a> Resolver<'a> {
         id: Option<String>,
         derived: bool,
     ) -> Result<SourceReference, ReadError> {
-        let reference = self
-            .reference(selection, path, raw, derived)
-            .await?
-            .ok_or(ReadError::Unavailable)?;
+        let Some(reference) = self.reference(selection, path, raw, derived).await? else {
+            return Err(self.missing_required_proof().await);
+        };
         let (receipt, resource) = match reference {
             Reference::Path(target) => {
                 let file = self.scopes[selection]
@@ -613,7 +622,7 @@ impl<'a> Resolver<'a> {
             self.supported(selection, path).await?
         };
         if !admitted {
-            return Err(ReadError::Unavailable);
+            return Err(self.missing_required_proof().await);
         }
         Ok(self.scopes[selection].scan.files[path].receipt.clone())
     }
@@ -708,7 +717,7 @@ impl<'a> Resolver<'a> {
         path: &RelativePath,
     ) -> Result<(), ReadError> {
         if !self.claim(selection.clone(), path.clone()).await? {
-            return Err(ReadError::Unavailable);
+            return Err(self.missing_required_proof().await);
         }
         let scope = &self.scopes[selection];
         let doc = &scope.docs[path];

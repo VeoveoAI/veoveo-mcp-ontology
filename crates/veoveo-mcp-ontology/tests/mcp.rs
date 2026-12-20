@@ -1839,6 +1839,174 @@ async fn withdrawing_one_native_source_during_embedding_fences_global_and_exact_
     }).await.expect("bounded two-authority snapshot withdrawal fixture");
 }
 
+fn assert_exact_selection_error(answer: &Value, incomplete: bool) {
+    let (code, message) = if incomplete {
+        (-32603, "The selected source could not be established.")
+    } else {
+        (-32602, "The selected concept or source is unavailable.")
+    };
+    assert_eq!(answer["error"]["code"], code, "{answer}");
+    assert_eq!(answer["error"]["message"], message);
+    assert!(answer["error"]["data"].is_null());
+    assert!(answer["result"].is_null());
+    let encoded = answer.to_string();
+    assert!(!encoded.contains("private synthetic observation failure"));
+    assert!(!encoded.contains(simulation::EVENT));
+    assert!(!encoded.contains("Authored interpretation of the selected history."));
+}
+
+#[tokio::test]
+async fn exact_required_proofs_distinguish_denial_from_indeterminate_failure() {
+    let fixture = SimulationFixture::start(true).await;
+    let mesh = &fixture.mesh;
+    fixture.native.lock().unwrap().source_receipts = true;
+    let direct = concept_uri("measurement-only.md");
+    let child = concept_uri("measured-child.md");
+    let description = concept_uri("feedback-event.md").replacen(
+        "ontology://concepts/",
+        "ontology://descriptions/concepts/",
+        1,
+    );
+    let source = source_uri("feedback-event.md");
+    let support = source_uri("native-only-support.txt");
+    let alternate = source_uri("multiple-support.txt");
+    let required = [&direct, &child, &description, &source, &support];
+    let mut baseline = Vec::new();
+    for uri in required {
+        baseline.push(contents(&read(mesh, uri).await, uri));
+    }
+    let independent = contents(&read(mesh, &alternate).await, &alternate);
+    let proposal = json!({
+        "base":selection(),"branch":{"kind":"publisher_current"},
+        "path":"new-measurement.md","change":"create","kind":"Finding",
+        "title":"Measured proposal","body":"Interpretation requiring this native observation.",
+        "sources":[{"resource":simulation::EVENT}]
+    });
+    let comparison = json!({
+        "base":selection(),"proposedRevision":next_revision(),"path":"measured.md"
+    });
+    for (denied_event, event_internal_error, displaced_event) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let incomplete = event_internal_error || displaced_event;
+        {
+            let mut state = fixture.owner.lock().unwrap();
+            state.denied_event = denied_event;
+            state.event_internal_error = event_internal_error;
+            state.displaced_event = displaced_event;
+        }
+        for uri in required {
+            assert_exact_selection_error(&read(mesh, uri).await, incomplete);
+        }
+        // Another complete witness of this particular supporting file is
+        // sufficient even if the first witness had an indeterminate proof.
+        assert_eq!(
+            contents(&read(mesh, &alternate).await, &alternate),
+            independent
+        );
+        for (tool, arguments) in [
+            ("prepare_concept", proposal.clone()),
+            ("compare_concept", comparison.clone()),
+            (
+                "relationships",
+                json!({"filters":{"subject":direct,"direction":"outgoing"},"limit":100}),
+            ),
+            (
+                "relationships",
+                json!({"filters":{"subject":direct,"direction":"both"},"limit":100}),
+            ),
+            (
+                "relationships",
+                json!({"filters":{"subject":support,"direction":"both"},"limit":100}),
+            ),
+        ] {
+            assert_exact_selection_error(&mesh.call("ontology", tool, arguments).await, incomplete);
+        }
+        // An ordinary source receipt still does not require unrelated owner reads.
+        let term = source_uri("term.md");
+        clear_query_reads(&fixture);
+        let receipt = contents(&read(mesh, &term).await, &term);
+        assert_eq!(receipt["logical"]["path"], "knowledge/term.md");
+        assert!(fixture.owner.lock().unwrap().reads.is_empty());
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+    }
+    {
+        let mut state = fixture.owner.lock().unwrap();
+        state.denied_event = false;
+        state.event_internal_error = false;
+        state.displaced_event = false;
+    }
+    for (uri, original) in required.into_iter().zip(baseline) {
+        assert_eq!(contents(&read(mesh, uri).await, uri), original);
+    }
+    assert!(!denied(
+        &mesh.call("ontology", "prepare_concept", proposal).await
+    ));
+    assert!(!denied(
+        &mesh.call("ontology", "compare_concept", comparison).await
+    ));
+}
+
+#[tokio::test]
+async fn complete_relationship_selection_fences_membership_without_withholding_optional_fact() {
+    let fixture = SimulationFixture::start(true).await;
+    fixture.native.lock().unwrap().query_reader = true;
+    let mesh = &fixture.mesh;
+    let subject = concept_uri("query-subject.md");
+    let description = subject.replacen(
+        "ontology://concepts/",
+        "ontology://descriptions/concepts/",
+        1,
+    );
+    let exact = contents(&read(mesh, &subject).await, &subject);
+    let outgoing = json!({"filters":{"subject":subject,"direction":"outgoing"},"limit":100});
+    let both = json!({"filters":{"subject":subject,"direction":"both"},"limit":100});
+    let baseline = relationship_page(mesh, outgoing.clone()).await;
+    fixture.owner.lock().unwrap().event_internal_error = true;
+    // The optional navigation target is not required evidence of this subject.
+    assert_eq!(contents(&read(mesh, &subject).await, &subject), exact);
+    let graph = contents(&read(mesh, &description).await, &description);
+    assert!(
+        !graph
+            .to_string()
+            .contains(&concept_uri("measurement-only.md"))
+    );
+    for request in [outgoing.clone(), both] {
+        assert_exact_selection_error(&mesh.call("ontology", "relationships", request).await, true);
+    }
+
+    // The same full selection is incomplete if an unrelated owner fails.
+    // A subject definitively denied on its own must not expose that fact
+    // through the membership check on the incomplete relationship page.
+    {
+        let mut state = fixture.owner.lock().unwrap();
+        state.event_internal_error = false;
+        state.denied_event = true;
+    }
+    fixture.artifact.lock().unwrap().failure = Some(artifact::Failure::Internal);
+    let withheld = concept_uri("measurement-only.md");
+    assert_exact_selection_error(&read(mesh, &withheld).await, false);
+    assert_exact_selection_error(
+        &mesh
+            .call(
+                "ontology",
+                "relationships",
+                json!({"filters":{"subject":withheld,"direction":"incoming"},"limit":100}),
+            )
+            .await,
+        true,
+    );
+    // The Artifact's own exact item has genuinely indeterminate evidence.
+    assert_exact_selection_error(&read(mesh, &concept_uri("artifact.md")).await, true);
+    fixture.artifact.lock().unwrap().failure = Some(artifact::Failure::Unavailable);
+    assert_exact_selection_error(&read(mesh, &concept_uri("artifact.md")).await, false);
+    fixture.artifact.lock().unwrap().failure = None;
+    fixture.owner.lock().unwrap().denied_event = false;
+    assert_eq!(relationship_page(mesh, outgoing).await, baseline);
+}
+
 #[tokio::test]
 async fn native_failure_and_denial_withhold_shared_claims_with_distinct_completeness() {
     let fixture = SimulationFixture::start(true).await;

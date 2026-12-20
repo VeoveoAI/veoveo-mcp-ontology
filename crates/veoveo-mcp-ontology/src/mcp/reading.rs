@@ -291,13 +291,13 @@ pub(super) async fn relationships(
         Bundle::load(&reader, selection_key).await
     }
     .map_err(error)?;
+    if bundle.incomplete() {
+        return Err(error(ReadError::Incomplete));
+    }
     if source {
         bundle.source_receipt(&path).map_err(error)?;
     } else {
         bundle.record(&path).map_err(error)?;
-    }
-    if bundle.incomplete() {
-        return Err(error(ReadError::Incomplete));
     }
     let mut statements = if exact_outgoing {
         bundle.edges(&path)
