@@ -213,6 +213,27 @@ return several choices. Never pick a scope by search rank. Keep the
 permitted terms, relationship direction, revision and citations together.
 Give clients the exact native address of the selected resource.
 
+Resolve a canonical qualified term through its exact publisher, root and
+path. For a label, examine the local concept documents of every selected
+bundle, using the same bounded logical inventory and document decoder as
+review. Admit only matching claims and their complete dependency closures.
+For current definitions, require the decoded stable status before admission.
+Do not contact a native evidence owner for an unrelated claim. An admitted
+dependency can also be a matching definition, but every returned choice
+must satisfy the original selector and scope. Keep the same choice bound,
+ambiguity rules, current publisher pin confirmation, and incomplete
+failure if a required native read cannot be established within the budget.
+Use a fresh request-local resolver on every call.
+
+For outgoing relationships of an exact concept, establish the subject's
+required evidence and optional navigation and replacement targets using
+the same exact-item reader as its description. Page only its checked
+outgoing statements, using the existing statement validation and cursor.
+Incoming or both-direction traversal and a supporting source as subject
+still observe the complete admitted bundle. A denied optional target
+supplies no edge, and a native read interruption does not establish a
+complete relationship page.
+
 The standard `search_knowledge` tool ranks the complete, permitted
 `ontology.concepts` collection from current publishers within the SDK's
 bounded snapshot contract. When a current snapshot is too large or cannot
@@ -266,7 +287,8 @@ separately admitted claim may still establish the same dependency. Invalid
 concepts and unreferenced files read as unavailable. Keep the existing
 request-local file, byte, directory, claim and native-call bounds, cycle
 checks and deadline. Do not retain admission across requests. Complete
-relationship traversal still observes the admitted bundle for its edges.
+relationship traversal that needs incoming edges or uses a supporting source
+as subject still observes the admitted bundle for its edges.
 
 ### Evidence from a reviewed concept
 

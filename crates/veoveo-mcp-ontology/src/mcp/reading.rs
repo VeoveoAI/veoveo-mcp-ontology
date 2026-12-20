@@ -19,8 +19,8 @@ use veoveo_hub_sdk::{
         rank_snapshot,
     },
     ontology::{
-        Concept, ConceptQuery, ConceptResolution, ConceptSelector, DomainPage, OntologyDescription,
-        OntologyDomains, OntologyRelationships, RelationshipPage,
+        Concept, ConceptQuery, ConceptResolution, ConceptSelector, Direction, DomainPage,
+        OntologyDescription, OntologyDomains, OntologyRelationships, RelationshipPage,
     },
 };
 use veoveo_mcp_embedding::client::EmbeddingClient;
@@ -284,7 +284,13 @@ pub(super) async fn relationships(
         ),
         _ => return Err(error(ReadError::Unavailable)),
     };
-    let bundle = Bundle::load(&reader, selection_key).await.map_err(error)?;
+    let exact_outgoing = !source && filters.direction == Direction::Outgoing;
+    let bundle = if exact_outgoing {
+        Bundle::load_item(&reader, selection_key, &path).await
+    } else {
+        Bundle::load(&reader, selection_key).await
+    }
+    .map_err(error)?;
     if source {
         bundle.source_receipt(&path).map_err(error)?;
     } else {
@@ -293,7 +299,12 @@ pub(super) async fn relationships(
     if bundle.incomplete() {
         return Err(error(ReadError::Incomplete));
     }
-    let mut statements = bundle.statements().map_err(error)?;
+    let mut statements = if exact_outgoing {
+        bundle.edges(&path)
+    } else {
+        bundle.statements()
+    }
+    .map_err(error)?;
     for statement in &statements {
         statement
             .validate()
@@ -316,6 +327,7 @@ pub(super) async fn relationships(
 struct Selection {
     repository: Option<RepositoryId>,
     root: Option<BundleRoot>,
+    term_path: Option<RelativePath>,
 }
 impl Selection {
     fn add(&mut self, qualified: identity::Qualified) -> bool {
@@ -334,6 +346,9 @@ impl Selection {
         self.repository = Some(qualified.repository);
         if qualified.root.is_some() {
             self.root = qualified.root;
+        }
+        if qualified.path.is_some() {
+            self.term_path = qualified.path;
         }
         true
     }
@@ -359,27 +374,6 @@ fn constraints(reader: &Reader, query: &ConceptQuery) -> Option<Selection> {
         }
     }
     Some(selection)
-}
-fn collect_matches(
-    query: &ConceptQuery,
-    bundle: &Bundle,
-    current: bool,
-    output: &mut Vec<Concept>,
-) -> Result<(), ReadError> {
-    for summary in bundle.view(current)?.concepts {
-        let concept = summary.concept;
-        let selected = match &query.selector {
-            ConceptSelector::Term { term } => term == &concept.term,
-            ConceptSelector::Label { label } => label == &concept.label,
-        };
-        if selected {
-            output.push(concept);
-            if output.len() > 100 {
-                return Err(ReadError::Bound);
-            }
-        }
-    }
-    Ok(())
 }
 fn resolution(mut concepts: Vec<Concept>) -> ConceptResolution {
     concepts.sort_by(|left, right| left.term.cmp(&right.term));
@@ -418,24 +412,24 @@ async fn resolve_read(
     if let Some(revision) = &query.revision {
         let repository = selection.repository.ok_or(ReadError::Invalid)?;
         let revision = Revision::parse(revision.as_str()).map_err(|_| ReadError::Invalid)?;
-        let bundle = match Bundle::load(
+        match Bundle::resolve(
             reader,
-            BundleSelection {
+            &BundleSelection {
                 repository,
                 revision,
                 root,
             },
+            &query.selector,
+            selection.term_path.as_ref(),
+            false,
+            &mut matches,
         )
         .await
         {
-            Ok(bundle) => bundle,
+            Ok(()) => (),
             Err(ReadError::Unavailable) => return Ok(ConceptResolution::Missing),
             Err(error) => return Err(error),
-        };
-        if bundle.incomplete() {
-            return Err(ReadError::Incomplete);
         }
-        collect_matches(query, &bundle, false, &mut matches)?;
     } else {
         if root.as_str() != "knowledge" {
             return Ok(ConceptResolution::Missing);
@@ -458,12 +452,16 @@ async fn resolve_read(
         let mut pins = Vec::new();
         for row in domains {
             let pin = reader.pin(&row).await?;
-            if let Some(selection) = &pin {
-                let bundle = Bundle::load(reader, selection.clone()).await?;
-                if bundle.incomplete() {
-                    return Err(ReadError::Incomplete);
-                }
-                collect_matches(query, &bundle, true, &mut matches)?;
+            if let Some(pinned) = &pin {
+                Bundle::resolve(
+                    reader,
+                    pinned,
+                    &query.selector,
+                    selection.term_path.as_ref(),
+                    true,
+                    &mut matches,
+                )
+                .await?;
             }
             pins.push((row, pin));
         }

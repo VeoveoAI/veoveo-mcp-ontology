@@ -50,6 +50,7 @@ const ROOT: &str = "knowledge";
 struct NativeState {
     simulation: bool,
     source_receipts: bool,
+    query_reader: bool,
     denied_source_path: Option<&'static str>,
     withdraw_world_contributor_after_read: bool,
     opted: bool,
@@ -67,6 +68,7 @@ impl Default for NativeState {
         Self {
             simulation: false,
             source_receipts: false,
+            query_reader: false,
             denied_source_path: None,
             withdraw_world_contributor_after_read: false,
             opted: true,
@@ -121,9 +123,10 @@ fn corpus(
     selector: &str,
     simulation: bool,
     source_receipts: bool,
+    query_reader: bool,
 ) -> BTreeMap<&'static str, &'static str> {
     if repository == Q {
-        return BTreeMap::from([
+        let mut entries = BTreeMap::from([
             (
                 "other.md",
                 "---\ntype: Concept\ntitle: Delivery\n---\nIndependent meaning.",
@@ -133,6 +136,10 @@ fn corpus(
                 "---\ntype: Reference\nsources: {resource: 'artifact://artifacts/019a5b30-0000-7000-8000-000000000002'}\n---\nShared owner and independent scope.",
             ),
         ]);
+        if query_reader {
+            entries.insert("shared.md", "---\ntype: Concept\ntitle: Shared label\nsources: {resource: 'artifact://artifacts/019a5b30-0000-7000-8000-000000000001'}\n---\nIndependent definition with the same native source.");
+        }
+        return entries;
     }
     let mut entries = BTreeMap::from([
         (
@@ -237,6 +244,17 @@ fn corpus(
             ("replacement-only.txt", "Replacement hint target."),
             ("malformed-only.txt", "Malformed witness target."),
             ("orphan.txt", "No admitted witness."),
+        ]);
+    }
+    if query_reader {
+        entries.extend([
+            ("shared-a.md", "---\ntype: Concept\ntitle: Shared label\nsources: {resource: 'artifact://artifacts/019a5b30-0000-7000-8000-000000000001'}\n---\nA matching claim."),
+            ("shared-b.md", "---\ntype: Concept\ntitle: Shared label\nsources: {resource: /shared-a.md}\n---\nAnother match with a transitive dependency."),
+            ("shared-hidden.md", "---\ntype: Concept\ntitle: Shared label\nsources: {resource: /unavailable.txt}\n---\nAn unavailable matching claim."),
+            ("shared-draft.md", "---\ntype: Concept\ntitle: Shared label\nstatus: draft\nsources: {resource: 'artifact://artifacts/019a5b30-0000-7000-8000-000000000002'}\n---\nExact historical review only."),
+            ("query-subject.md", "---\ntype: Concept\nsources: {resource: /evidence/proof.txt}\n---\n[Optional observation finding](measurement-only.md) and [local definition](fork.md)."),
+            ("query-incoming.md", "---\ntype: Finding\nsources: [{resource: /query-subject.md}, {resource: 'artifact://artifacts/019a5b30-0000-7000-8000-000000000001'}]\n---\nA separately admitted incoming claim."),
+            ("query-replacement.md", "---\ntype: Concept\nstatus: deprecated\nsuperseded_by: /measurement-only.md\n---\nAn optional replacement."),
         ]);
     }
     if selector[1..] == next_revision() {
@@ -398,6 +416,7 @@ async fn file(
             &selector,
             state.simulation,
             state.source_receipts,
+            state.query_reader,
         )
         .iter()
         .map(|(name, bytes)| json!({"name":name,"type":"file","size":bytes.len()}))
@@ -446,6 +465,7 @@ async fn file(
         &selector,
         state.simulation,
         state.source_receipts,
+        state.query_reader,
     );
     let Some(body) = content.get(name) else {
         return StatusCode::NOT_FOUND.into_response();
@@ -899,6 +919,309 @@ async fn simulation_bundle(fixture: &SimulationFixture) -> Value {
 
 fn source_uri(path: &str) -> String {
     concept_uri(path).replacen("ontology://concepts/", "ontology://sources/", 1)
+}
+
+fn clear_query_reads(fixture: &SimulationFixture) {
+    fixture.native.lock().unwrap().reads.clear();
+    fixture.owner.lock().unwrap().reads.clear();
+    fixture.artifact.lock().unwrap().reads.clear();
+}
+
+async fn resolved(mesh: &testing::RunningMesh, query: Value) -> Value {
+    let reply = mesh.call("ontology", "resolve_concept", query).await;
+    let value = &reply["result"]["structuredContent"];
+    assert!(value.is_object() && !denied(&reply), "{reply}");
+    value.clone()
+}
+
+#[tokio::test]
+async fn concept_resolution_admits_matching_claims_only() {
+    tokio::time::timeout(Duration::from_secs(90), async {
+        let fixture = SimulationFixture::start(true).await;
+        fixture.native.lock().unwrap().query_reader = true;
+        let mesh = &fixture.mesh;
+
+        let uri = concept_uri("term.md");
+        let term = contents(&read(mesh, &uri).await, &uri)["summary"]["concept"].clone();
+        let other_uri = format!(
+            "ontology://concepts/{Q}/{}/a25vd2xlZGdl/other.md",
+            revision()
+        );
+        let other =
+            contents(&read(mesh, &other_uri).await, &other_uri)["summary"]["concept"].clone();
+        let label = json!({"selector":{"kind":"label","label":"Delivery"}});
+        let exact = json!({"selector":{"kind":"term","term":term["term"]}});
+        let expected = json!({"status":"exact","concept":term});
+
+        clear_query_reads(&fixture);
+        assert_eq!(resolved(mesh, exact.clone()).await, expected);
+        {
+            let state = fixture.native.lock().unwrap();
+            assert!(
+                state
+                    .reads
+                    .iter()
+                    .any(|(_, _, path)| path == "knowledge/term.md")
+            );
+            assert!(!state.reads.iter().any(|(_, _, path)| matches!(
+                path.as_str(),
+                "knowledge/unrelated.md"
+                    | "knowledge/fork.md"
+                    | "knowledge/derived.md"
+                    | "knowledge/shared-a.md"
+            )));
+        }
+        assert!(fixture.owner.lock().unwrap().reads.is_empty());
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+
+        clear_query_reads(&fixture);
+        assert_eq!(
+            resolved(mesh, label.clone()).await,
+            json!({"status":"ambiguous","choices":[term,other]})
+        );
+        assert!(
+            fixture
+                .native
+                .lock()
+                .unwrap()
+                .reads
+                .iter()
+                .any(|(repo, _, path)| repo == Q && path == "knowledge/other.md")
+        );
+        assert!(fixture.owner.lock().unwrap().reads.is_empty());
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+        let scoped = json!({
+            "selector":label["selector"], "scope":term["scope"], "domain":term["domain"]
+        });
+        assert_eq!(resolved(mesh, scoped).await, expected);
+        let mismatched = json!({
+            "selector":label["selector"], "domain":other["domain"], "scope":term["scope"]
+        });
+        assert_eq!(
+            resolved(mesh, mismatched).await,
+            json!({"status":"missing"})
+        );
+
+        // Local status and label selection is not disclosure. All matched
+        // claims must still establish their complete, current dependencies.
+        let mut choices = Vec::new();
+        for uri in [
+            concept_uri("shared-a.md"),
+            concept_uri("shared-b.md"),
+            format!(
+                "ontology://concepts/{Q}/{}/a25vd2xlZGdl/shared.md",
+                revision()
+            ),
+        ] {
+            choices.push(contents(&read(mesh, &uri).await, &uri)["summary"]["concept"].clone());
+        }
+        choices.sort_by(|a, b| a["term"].as_str().cmp(&b["term"].as_str()));
+        let shared = json!({"selector":{"kind":"label","label":"Shared label"}});
+        let ambiguous = json!({"status":"ambiguous","choices":choices});
+        for granted in [true, false, true] {
+            fixture.artifact.lock().unwrap().denied = !granted;
+            clear_query_reads(&fixture);
+            let answer = resolved(mesh, shared.clone()).await;
+            assert_eq!(
+                answer,
+                if granted {
+                    ambiguous.clone()
+                } else {
+                    json!({"status":"missing"})
+                }
+            );
+            assert_eq!(fixture.artifact.lock().unwrap().reads, [artifact::FIRST]);
+            assert!(fixture.owner.lock().unwrap().reads.is_empty());
+        }
+
+        let draft_uri = concept_uri("shared-draft.md");
+        let draft =
+            contents(&read(mesh, &draft_uri).await, &draft_uri)["summary"]["concept"].clone();
+        clear_query_reads(&fixture);
+        assert_eq!(
+            resolved(
+                mesh,
+                json!({"selector":{"kind":"term","term":draft["term"]}})
+            )
+            .await,
+            json!({"status":"missing"})
+        );
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+        let historical = json!({
+            "selector":shared["selector"], "domain":term["domain"], "scope":term["scope"],
+            "revision":revision()
+        });
+        let mut historical_choices = choices
+            .iter()
+            .filter(|choice| choice["scope"] == term["scope"])
+            .cloned()
+            .collect::<Vec<_>>();
+        historical_choices.push(draft);
+        historical_choices.sort_by(|a, b| a["term"].as_str().cmp(&b["term"].as_str()));
+        assert_eq!(
+            resolved(mesh, historical).await,
+            json!({"status":"ambiguous","choices":historical_choices})
+        );
+        assert_eq!(
+            fixture.artifact.lock().unwrap().reads,
+            [artifact::FIRST, artifact::SECOND]
+        );
+        assert!(fixture.owner.lock().unwrap().reads.is_empty());
+
+        // A current term read still confirms the publisher tip. Exact
+        // historical resolution of the same term stays pinned after movement.
+        fixture.native.lock().unwrap().move_after_read = true;
+        let moved = mesh
+            .call("ontology", "resolve_concept", exact.clone())
+            .await;
+        assert_eq!(moved["error"]["code"], -32602, "{moved}");
+        assert_eq!(
+            resolved(
+                mesh,
+                json!({"selector":exact["selector"],"revision":revision()})
+            )
+            .await,
+            expected
+        );
+        assert!(fixture.texts.lock().unwrap().is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn resolver_incomplete_only_for_required_owner_reads() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let fixture = SimulationFixture::start(true).await;
+        fixture.native.lock().unwrap().query_reader = true;
+        fixture.artifact.lock().unwrap().delay = Duration::from_secs(6);
+        let mesh = &fixture.mesh;
+        let independent = json!({"selector":{"kind":"label","label":"Delivery"}});
+        assert_eq!(resolved(mesh, independent).await["status"], "ambiguous");
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+        let missing = json!({"selector":{"kind":"label","label":"No such definition"}});
+        assert_eq!(resolved(mesh, missing).await, json!({"status":"missing"}));
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+
+        let required = json!({"selector":{"kind":"label","label":"Shared label"}});
+        let incomplete = mesh
+            .call("ontology", "resolve_concept", required.clone())
+            .await;
+        assert_eq!(incomplete["error"]["code"], -32603, "{incomplete}");
+        assert!(incomplete["result"]["structuredContent"].is_null());
+        assert_eq!(fixture.artifact.lock().unwrap().reads, [artifact::FIRST]);
+        assert!(fixture.owner.lock().unwrap().reads.is_empty());
+        fixture.artifact.lock().unwrap().delay = Duration::ZERO;
+        clear_query_reads(&fixture);
+        assert_eq!(
+            resolved(mesh, required).await["choices"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(fixture.artifact.lock().unwrap().reads, [artifact::FIRST]);
+    })
+    .await
+    .unwrap();
+}
+
+async fn relationship_page(mesh: &testing::RunningMesh, request: Value) -> Value {
+    let reply = mesh.call("ontology", "relationships", request).await;
+    let value = &reply["result"]["structuredContent"];
+    assert!(value.is_object() && !denied(&reply), "{reply}");
+    value.clone()
+}
+
+#[tokio::test]
+async fn outgoing_concept_pages_use_exact_subject_and_optional_targets() {
+    tokio::time::timeout(Duration::from_secs(90), async {
+        let fixture = SimulationFixture::start(true).await;
+        fixture.native.lock().unwrap().query_reader = true;
+        let mesh = &fixture.mesh;
+        let subject = concept_uri("query-subject.md");
+        let outgoing = json!({"subject":subject,"direction":"outgoing"});
+        let page = relationship_page(mesh, json!({"filters":outgoing,"limit":100})).await;
+        let items = page["items"].as_array().unwrap();
+        assert_eq!(items.len(), 3);
+        assert!(items.iter().all(|row| row["subject"]["@id"] == subject));
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+        assert_eq!(fixture.owner.lock().unwrap().reads,[simulation::POINT]);
+
+        // The paired description has exactly these checked directed edges.
+        let description = subject.replacen("ontology://concepts/", "ontology://descriptions/concepts/", 1);
+        let graph = contents(&read(mesh, &description).await, &description);
+        for edge in items {
+            let predicate = edge["predicate"].as_str().unwrap();
+            assert!(graph[predicate].as_array().unwrap().contains(&edge["object"]));
+        }
+
+        clear_query_reads(&fixture);
+        let mut cursor = Value::Null;
+        let mut collected = Vec::new();
+        for index in 0..items.len() {
+            let mut request = json!({"filters":outgoing,"limit":1});
+            if !cursor.is_null() {
+                request["cursor"] = cursor;
+            }
+            let page = relationship_page(mesh, request).await;
+            assert_eq!(page["items"].as_array().unwrap().len(), 1);
+            collected.extend(page["items"].as_array().unwrap().iter().cloned());
+            cursor = page["nextCursor"].clone();
+            assert_eq!(cursor.is_null(), index + 1 == items.len());
+        }
+        assert_eq!(&collected, items);
+        assert_eq!(fixture.owner.lock().unwrap().reads, [simulation::POINT; 3]);
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+
+        let predicate = "http://purl.org/dc/terms/references";
+        let references = relationship_page(mesh, json!({
+            "filters":{"subject":subject,"direction":"outgoing","predicate":predicate},"limit":100
+        })).await;
+        assert_eq!(references["items"],json!(items.iter().filter(|edge| edge["predicate"] == predicate).collect::<Vec<_>>()));
+
+        fixture.owner.lock().unwrap().denied_event = true;
+        clear_query_reads(&fixture);
+        let optional = concept_uri("measurement-only.md");
+        let fewer = relationship_page(mesh, json!({"filters":outgoing,"limit":100})).await;
+        assert_eq!(fewer["items"], json!(items.iter().filter(|edge| edge["object"]["@id"] != optional).collect::<Vec<_>>()));
+        assert_eq!(fixture.owner.lock().unwrap().reads, [simulation::POINT]);
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+        let replacement = concept_uri("query-replacement.md");
+        let replacement_query = json!({"filters":{"subject":replacement,"direction":"outgoing"},"limit":100});
+        assert_eq!(relationship_page(mesh, replacement_query.clone()).await["items"], json!([]));
+        fixture.owner.lock().unwrap().denied_event = false;
+        clear_query_reads(&fixture);
+        let replaced = relationship_page(mesh, replacement_query).await;
+        assert_eq!(replaced["items"].as_array().unwrap().len(), 1);
+        assert_eq!(replaced["items"][0]["predicate"], "http://purl.org/dc/terms/isReplacedBy");
+        assert_eq!(replaced["items"][0]["object"]["@id"], optional);
+        assert_eq!(fixture.owner.lock().unwrap().reads, [simulation::POINT]);
+        assert!(fixture.artifact.lock().unwrap().reads.is_empty());
+        assert_eq!(relationship_page(mesh, json!({"filters":outgoing,"limit":100})).await["items"], page["items"]);
+
+        // Incoming, both directions and a supporting-source subject still
+        // require the complete graph. The separate incoming claim is checked.
+        clear_query_reads(&fixture);
+        let incoming_query = json!({"filters":{"subject":subject,"direction":"incoming"},"limit":100});
+        let incoming = relationship_page(mesh, incoming_query.clone()).await;
+        let incoming_items = incoming["items"].as_array().unwrap();
+        assert_eq!(incoming_items.len(), 1);
+        assert_eq!(incoming_items[0]["subject"]["@id"], concept_uri("query-incoming.md"));
+        assert!(fixture.artifact.lock().unwrap().reads.iter().any(|id| id == artifact::FIRST));
+        let both = relationship_page(mesh, json!({"filters":{"subject":subject,"direction":"both"},"limit":100})).await;
+        let both = both["items"].as_array().unwrap();
+        assert_eq!(both.len(), 4);
+        assert!(items.iter().chain(incoming_items).all(|edge| both.contains(edge)));
+        let support = relationship_page(mesh, json!({
+            "filters":{"subject":source_uri("evidence/proof.txt"),"direction":"incoming"},"limit":100
+        })).await;
+        assert!(support["items"].as_array().unwrap().iter().any(|edge| edge["subject"]["@id"] == subject));
+        fixture.artifact.lock().unwrap().denied = true;
+        assert_eq!(relationship_page(mesh, incoming_query).await["items"], json!([]));
+        assert_eq!(relationship_page(mesh, json!({"filters":outgoing,"limit":100})).await["items"], page["items"]);
+        assert!(fixture.texts.lock().unwrap().is_empty());
+    }).await.unwrap();
 }
 
 #[tokio::test]

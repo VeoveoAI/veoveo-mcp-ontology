@@ -20,7 +20,10 @@ use std::{
 };
 use veoveo_hub_sdk::{
     knowledge::{KnowledgeCollection, KnowledgeHit, KnowledgeTypes, SnapshotDocument, Snippet},
-    ontology::{NodeReference, OntologyDescription, RelatedNode, Statement, VocabularyIri},
+    ontology::{
+        Concept, ConceptSelector, NodeReference, OntologyDescription, RelatedNode, Statement,
+        VocabularyIri,
+    },
 };
 use veoveo_mcp_artifact::contract::ArtifactResource;
 use veoveo_types::{ResourceAddress as _, ResourceUri, Sha384Digest};
@@ -237,6 +240,16 @@ struct Scope {
     invalid: BTreeSet<RelativePath>,
     sources: BTreeMap<RelativePath, BTreeSet<RelativePath>>,
     dependencies: BTreeMap<RelativePath, BTreeSet<RelativePath>>,
+}
+impl Scope {
+    fn candidates(&self) -> Vec<RelativePath> {
+        self.scan
+            .paths
+            .iter()
+            .filter(|path| okf::candidate(path))
+            .cloned()
+            .collect()
+    }
 }
 /// Only explicit evidence and described resources are claim dependencies.
 /// The flag distinguishes a derived source from a described resource.
@@ -610,13 +623,7 @@ impl<'a> Resolver<'a> {
         selection: &BundleSelection,
         path: &RelativePath,
     ) -> Result<bool, ReadError> {
-        let candidates = self.scopes[selection]
-            .scan
-            .paths
-            .iter()
-            .filter(|candidate| okf::candidate(candidate))
-            .cloned()
-            .collect::<Vec<_>>();
+        let candidates = self.scopes[selection].candidates();
         for candidate in candidates {
             // Inspect the bounded local document before following its
             // dependencies. Unrelated claims need no native owner reads.
@@ -642,15 +649,56 @@ impl<'a> Resolver<'a> {
 
     async fn observe(&mut self, selection: &BundleSelection) -> Result<(), ReadError> {
         self.scope(selection).await?;
-        let paths = self.scopes[selection]
-            .scan
-            .paths
-            .iter()
-            .filter(|path| okf::candidate(path))
-            .cloned()
-            .collect::<Vec<_>>();
+        let paths = self.scopes[selection].candidates();
         for path in paths {
             self.claim(selection.clone(), path).await?;
+        }
+        Ok(())
+    }
+
+    async fn resolve(
+        &mut self,
+        selection: &BundleSelection,
+        selector: &ConceptSelector,
+        term_path: Option<&RelativePath>,
+        current: bool,
+        matches: &mut Vec<Concept>,
+    ) -> Result<(), ReadError> {
+        self.scope(selection).await?;
+        let candidates = match selector {
+            ConceptSelector::Term { .. } => vec![term_path.ok_or(ReadError::Invalid)?.clone()],
+            ConceptSelector::Label { .. } => self.scopes[selection].candidates(),
+        };
+        for path in candidates {
+            if !okf::candidate(&path)
+                || !self.file(selection, &path).await?
+                || !self.decode(selection, &path)?
+            {
+                continue;
+            }
+            let doc = &self.scopes[selection].docs[&path];
+            if (current && !doc.stable())
+                || matches!(selector, ConceptSelector::Label { label } if label != &doc.title)
+            {
+                continue;
+            }
+            // The local label/status check selects work only. A result is
+            // visible once its full required closure has been admitted.
+            if self.claim(selection.clone(), path.clone()).await? {
+                let doc = &self.scopes[selection].docs[&path];
+                let concept =
+                    identity::concept(self.reader.origin(), selection, &path, &doc.title)?;
+                if matches!(selector, ConceptSelector::Term { term } if term != &concept.term) {
+                    continue;
+                }
+                matches.push(concept);
+                if matches.len() > 100 {
+                    return Err(ReadError::Bound);
+                }
+            }
+        }
+        if self.reader.incomplete().await {
+            return Err(ReadError::Incomplete);
         }
         Ok(())
     }
@@ -799,6 +847,22 @@ impl Bundle {
         tokio::time::timeout(DEADLINE, async {
             Resolver::new(reader).source(selection, path).await
         })
+        .await
+        .map_err(|_| ReadError::Incomplete)?
+    }
+
+    pub(crate) async fn resolve(
+        reader: &Reader,
+        selection: &BundleSelection,
+        selector: &ConceptSelector,
+        term_path: Option<&RelativePath>,
+        current: bool,
+        matches: &mut Vec<Concept>,
+    ) -> Result<(), ReadError> {
+        tokio::time::timeout(
+            DEADLINE,
+            Resolver::new(reader).resolve(selection, selector, term_path, current, matches),
+        )
         .await
         .map_err(|_| ReadError::Incomplete)?
     }
@@ -1012,7 +1076,7 @@ impl Bundle {
         })
     }
 
-    fn edges(&self, path: &RelativePath) -> Result<Vec<Statement>, ReadError> {
+    pub(crate) fn edges(&self, path: &RelativePath) -> Result<Vec<Statement>, ReadError> {
         self.summary(path)?;
         let doc = &self.docs[path];
         let subject = self.target(path)?;
