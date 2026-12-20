@@ -557,6 +557,32 @@ default branch. An explicit search can rank the permitted concepts from
 the selected domain. Changing domains clears previous results, comparisons
 and drafts. Ignore late replies to a superseded selection.
 
+Keep the ordinary all-concepts view. A review queue filters only the
+summaries already admitted in the selected bundle. Group by authored
+type, or select actual draft status, stale material or Feedback. The broad
+review queue includes drafts, Hypothesis, Correction, Feedback and stale
+rows with their original status. Show counts of the readable rows and
+identify incomplete results. These filters do not discover other
+branches, establish disagreement, infer publication, or change a draft.
+
+A reader can explicitly compare the selected claim with another visible
+claim at a different path in the same exact bundle. Read both records
+under current access when requested, check their exact selection, qualified
+identity, summary and logical/contributing source receipt. The selected
+record must still agree with its previously admitted source and text.
+Render their authored text, lifecycle, trust, freshness, scope and evidence
+side by side using the inert revision-comparison cards. Keep this distinct
+from comparing one path across two revisions. No interpretation of which
+claim is true or proposal to publish follows automatically. Filtering and
+reading claims does not change unsent edits. Invalidate the comparison on
+any change of subject, bundle, filter or other claim and on a fresh access
+check. If only the second claim becomes unavailable, discard its previously
+visible summary and matching results, mark the selection incomplete and
+ask for refresh while keeping independently readable material. A failure
+of the selected claim clears its material and dependent edits promptly,
+even while the other read is outstanding. A failed secondary read must
+not cancel the current recheck of the selected claim.
+
 Use the same typed operations in the App and agent clients. Show the
 definition, its sources, status and freshness together. Explain which
 observations the reader could independently verify. Render prose and

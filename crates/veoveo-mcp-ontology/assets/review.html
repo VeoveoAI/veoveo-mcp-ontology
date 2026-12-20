@@ -36,6 +36,7 @@ header{justify-content:space-between;margin-bottom:16px}
 .list button span{font-size:12px;color:var(--muted)}
 form{display:grid;gap:9px;margin:10px 0}
 .review-grid{display:grid;grid-template-columns:minmax(210px,290px) minmax(0,1fr);gap:14px;margin-top:12px}
+.queue-controls{display:grid;gap:8px;margin-bottom:8px}
 .detail{min-width:0}
 .uri,pre{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;overflow-wrap:anywhere;white-space:pre-wrap;word-break:break-word}
 .uri{color:var(--muted);margin:8px 0}
@@ -105,7 +106,18 @@ summary{cursor:pointer}
   <div id="review" hidden>
     <div class="review-grid">
       <div><h3>Concepts</h3>
-        <label>Filter names<input id="filter" autocomplete="off"></label>
+        <div class="queue-controls">
+          <label>Review view<select id="queue-mode">
+            <option value="all">All concepts</option>
+            <option value="review">Review queue</option>
+            <option value="drafts">Drafts</option>
+            <option value="stale">Stale</option>
+            <option value="feedback">Feedback</option>
+          </select></label>
+          <label>Authored type<select id="queue-kind"><option value="">All types</option></select></label>
+          <label>Filter names<input id="filter" autocomplete="off"></label>
+        </div>
+        <p id="queue-summary" class="muted" role="status"></p>
         <div id="concepts" class="list"></div>
         <form id="resolve-form">
           <label>Resolve<select id="resolve-kind"><option value="label">Label</option><option value="term">Qualified term</option></select></label>
@@ -120,8 +132,17 @@ summary{cursor:pointer}
         <div id="matches" class="list"></div>
       </div>
       <div class="detail"><div id="detail" aria-live="polite"><p class="muted">Open a concept to review its source.</p></div>
+      <section id="claim-review" aria-labelledby="claim-heading" hidden>
+        <h2 id="claim-heading">Compare claims</h2>
+        <p class="muted">Review two different files in this exact revision, including authored status, trust and citations.</p>
+        <form id="claim-compare-form">
+          <label>Other visible claim<select id="claim-peer" required><option value="">Choose a claim</option></select></label>
+          <button id="claim-compare" disabled>Compare claims</button>
+        </form>
+        <div id="claim-comparison" aria-live="polite"></div>
+      </section>
       <section id="authoring">
-        <h2>Review a change</h2>
+        <h2>Review a revision change</h2>
         <form id="compare-form">
           <label>Concept path<input id="compare-path" required autocomplete="off"></label>
           <label>Proposed exact revision<input id="proposed-revision" required autocomplete="off"></label>
@@ -159,9 +180,9 @@ summary{cursor:pointer}
 (()=>{
  const $=id=>document.getElementById(id);
  let domainEpoch=0,recordEpoch=0,searchEpoch=0,pageEpoch=0,edgeEpoch=0,initialized=false;
- let cursor=null,nextCursor=null,previous=[],bundle=null,selectedDomain=null,selectedUri=null,lastRecordRead=0;
+ let cursor=null,nextCursor=null,previous=[],bundle=null,bundleStatus="",selectedDomain=null,selectedUri=null,lastRecordRead=0;
  let currentMode=false,selectedPublisher=null,domainRows=[],rechecking=false;
- let reviewEpoch=0,previewEpoch=0,selectedRecord=null,reviewTarget=null;
+ let reviewEpoch=0,previewEpoch=0,claimEpoch=0,claimSubjectEpoch=0,selectedRecord=null,reviewTarget=null;
  let worldMode=false,retainedWorld=null,worldResolveEpoch=0,lastWorldRead=0,worldChecking=false;
  const object=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n;};
@@ -184,8 +205,9 @@ summary{cursor:pointer}
  function clearSelection(){
    worldMode=false;retainedWorld=null;worldResolveEpoch++;$("retained-world").hidden=true;
    for(const id of ["world-summary","world-class","world-class-detail","world-participant-detail","world-scope","world-matches","world-relationship","world-facts"])$(id).replaceChildren();
-   domainEpoch++;recordEpoch++;searchEpoch++;resetAuthoring();bundle=null;selectedDomain=null;selectedUri=null;selectedPublisher=null;currentMode=false;
+   domainEpoch++;recordEpoch++;searchEpoch++;resetAuthoring();bundle=null;bundleStatus="";selectedDomain=null;selectedUri=null;selectedPublisher=null;currentMode=false;
    $("review").hidden=true;$("concepts").replaceChildren();$("matches").replaceChildren();
+   $("queue-mode").value="all";$("queue-kind").replaceChildren();$("queue-kind").value="";$("filter").value="";$("queue-summary").textContent="";
    $("detail").replaceChildren(node("p","Open a concept to review its source.","muted"));
    $("domain-pin").textContent="";$("domain-title").textContent="Select a domain";
    $("search-status").textContent="";$("domain-state").textContent="Select a publisher or enter an exact revision.";
@@ -235,22 +257,52 @@ summary{cursor:pointer}
      const c=row?.concept;
      return !object(c)||typeof c.resource!=="string"||!c.resource.startsWith("ontology://concepts/")||typeof c.term!=="string"||c.domain!==value.domain||c.scope!==value.scope||c.revision!==value.selection.revision;
    })||new Set(value.concepts.map(row=>row.concept.resource)).size!==value.concepts.length)throw Error();
-   bundle=value;$("draft-branch-mode").value=currentMode?"publisher_current":"working_branch";$("review").hidden=false;$("domain-title").textContent=label;
+   bundle=value;bundleStatus=status;$("draft-branch-mode").value=currentMode?"publisher_current":"working_branch";$("review").hidden=false;$("domain-title").textContent=label;
    $("domain-pin").textContent=value.selection.revision+" · "+(value.selection.root||"/");
-   $("domain-state").textContent=status+" · "+value.concepts.length+" concepts available"+(value.incomplete?" · Some sources could not be checked. Refresh to try again.":"");
-   $("filter").value="";renderConcepts();
+   renderBundleStatus();
+   $("filter").value="";$("queue-mode").value="all";$("queue-kind").value="";renderKinds();renderConcepts();
+ }
+ function renderBundleStatus(){
+   $("domain-state").textContent=bundleStatus+" · "+bundle.concepts.length+" concepts available"+(bundle.incomplete?" · Some sources could not be checked. Refresh to try again.":"");
+ }
+ const authoredKind=summary=>String(summary.kind).toLowerCase();
+ const draft=summary=>summary.status==="draft";
+ const feedback=summary=>authoredKind(summary)==="feedback";
+ const reviewCandidate=summary=>draft(summary)||summary.freshness==="stale"||["hypothesis","correction","feedback"].includes(authoredKind(summary));
+ function renderKinds(){
+   const select=$("queue-kind"),selected=select.value;
+   const kinds=[...new Set(bundle.concepts.map(row=>row.kind).filter(kind=>typeof kind==="string"&&kind))].sort();
+   select.replaceChildren(option("","All types"),...kinds.map(kind=>option(kind,kind)));
+   select.value=kinds.includes(selected)?selected:"";
+ }
+ function visibleConcepts(){
+   if(!bundle)return [];
+   const query=$("filter").value.toLowerCase();
+   const mode=$("queue-mode").value,kind=$("queue-kind").value;
+   return bundle.concepts.filter(summary=>{
+     if(kind&&summary.kind!==kind)return false;
+     if((mode==="review"&&!reviewCandidate(summary))||(mode==="drafts"&&!draft(summary))
+       ||(mode==="stale"&&summary.freshness!=="stale")||(mode==="feedback"&&!feedback(summary)))return false;
+     return [summary.concept.label,summary.kind,summary.path].some(value=>String(value).toLowerCase().includes(query));
+   });
  }
  function renderConcepts(){
    if(!bundle)return;
-   const query=$("filter").value.toLowerCase();
-   const rows=bundle.concepts.filter(summary=>[summary.concept.label,summary.kind,summary.path].some(value=>String(value).toLowerCase().includes(query)));
+   const rows=visibleConcepts();
    $("concepts").replaceChildren(...rows.map(summary=>{
      const b=button(summary.concept.label,()=>openConcept(summary.concept.resource));
-     b.append(node("span",summary.kind+" · "+summary.status));b.setAttribute("aria-current",String(selectedUri===summary.concept.resource));return b;
+     b.append(node("span",summary.kind+" · "+summary.status+(summary.freshness==="stale"?" · Stale":"")));
+     if(typeof summary.path==="string")b.append(node("span",summary.path));
+     b.setAttribute("aria-current",String(selectedUri===summary.concept.resource));return b;
    }));
    if(!rows.length)$("concepts").append(node("p","No matching concepts.","muted"));
+   $("queue-summary").textContent=rows.length+" of "+bundle.concepts.length+" readable · "+bundle.concepts.filter(reviewCandidate).length+" in review queue"+(bundle.incomplete?" · Incomplete":"")
+     +($("queue-mode").value==="review"?". Draft, stale, Hypothesis, Correction and Feedback rows.":"");
+   renderClaimChoices(rows);
  }
  $("filter").addEventListener("input",renderConcepts);
+ $("queue-mode").addEventListener("change",renderConcepts);
+ $("queue-kind").addEventListener("change",renderConcepts);
  function matches(rows,label){
    $("matches").replaceChildren(...rows.map(hit=>{
      const uri=hit.uri??hit.resource;
@@ -316,8 +368,9 @@ summary{cursor:pointer}
        return entry;
      }));
      if(!target.childElementCount)target.append(node("p","No adjacent statements established on this page.","muted"));
-     if(history.length)controls.append(button("Previous relationships",()=>relationshipPage(uri,current,history.at(-1),history.slice(0,-1))));
-     if(typeof page.nextCursor==="string"&&page.nextCursor&&page.nextCursor!==cursor&&!history.includes(page.nextCursor))controls.append(button("Next relationships",()=>relationshipPage(uri,current,page.nextCursor,[...history,cursor])));
+     const pageCurrent=()=>current()&&ticket===edgeEpoch;
+     if(history.length)controls.append(button("Previous relationships",()=>{if(pageCurrent())relationshipPage(uri,current,history.at(-1),history.slice(0,-1));}));
+     if(typeof page.nextCursor==="string"&&page.nextCursor&&page.nextCursor!==cursor&&!history.includes(page.nextCursor))controls.append(button("Next relationships",()=>{if(pageCurrent())relationshipPage(uri,current,page.nextCursor,[...history,cursor]);}));
    }catch{if(current()&&ticket===edgeEpoch)unavailable("Current relationships are unavailable. Open the domain again.");}
  }
  function resetDraft(){
@@ -328,8 +381,30 @@ summary{cursor:pointer}
  function resetAuthoring(){
    reviewEpoch++;selectedRecord=null;resetDraft();$("compare-path").value="";$("proposed-revision").value="";
    $("comparison").replaceChildren();$("amend-draft").disabled=true;$("draft-target").disabled=true;$("draft-cite").disabled=true;
-   $("draft-branch").value="";
+   $("draft-branch").value="";resetClaimReview();
  }
+ function clearClaimComparison(){claimEpoch++;$("claim-comparison").replaceChildren();}
+ function resetClaimReview(){
+   clearClaimComparison();$("claim-review").hidden=true;
+   $("claim-peer").replaceChildren(option("","Choose a claim"));$("claim-peer").value="";
+   $("claim-peer").disabled=true;$("claim-compare").disabled=true;
+ }
+ function peerCandidates(rows){
+   if(!selectedRecord)return [];
+   return rows.filter(row=>typeof row.path==="string"&&row.path!==selectedRecord.summary.path&&row.concept.resource!==selectedUri);
+ }
+ function renderClaimChoices(rows){
+   resetClaimReview();
+   if(!selectedRecord||typeof selectedRecord.summary.path!=="string")return;
+   $("claim-review").hidden=false;
+   const candidates=peerCandidates(rows),select=$("claim-peer");
+   select.replaceChildren(option("",candidates.length?"Choose a claim":"No other visible claims"),...candidates.map(row=>option(row.concept.resource,row.concept.label+" · "+row.path)));
+   select.value="";select.disabled=!candidates.length;
+ }
+ $("claim-peer").addEventListener("change",()=>{
+   clearClaimComparison();
+   $("claim-compare").disabled=!peerCandidates(visibleConcepts()).some(row=>row.concept.resource===$("claim-peer").value);
+ });
  function nativeUuid(value){
    return typeof value==="string"&&value.length===36&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
  }
@@ -601,11 +676,96 @@ summary{cursor:pointer}
  function comparisonCard(label,record,current){
    const card=node("article");card.append(node("h3",label));
    if(!record){card.append(node("p","The exact base directory has no entry for the selected path.","muted"));return card;}
-   card.append(node("p",record.summary.concept.label),node("p",record.summary.status+" · "+record.summary.trust+" · "+record.summary.freshness,"muted"),node("p",record.selection.revision+" · "+record.source.digest,"uri"),node("pre",record.frontmatter),node("pre",record.body));
+   const summary=record.summary,source=record.source;
+   card.append(node("p",summary.concept.label),node("p",summary.kind+" · "+summary.status+" · "+summary.trust+" · "+summary.freshness,"muted"));
+   if(summary.path)card.append(node("p",summary.path,"uri"));
+   card.append(node("p",summary.concept.scope,"uri"),node("p",record.selection.revision+" · "+source.digest,"uri"));
+   if(source.contributor)card.append(node("p",source.contributor.repository+" · "+source.contributor.revision+" · "+source.contributor.path,"uri"));
+   card.append(node("pre",record.frontmatter),node("pre",record.body));
+   card.append(node("h3","Cited sources"));
+   if(!record.sources?.length)card.append(node("p","No source entries.","muted"));
    for(const citation of record.sources??[])card.append(evidenceNode(citation,current));
    if(record.describedResource)card.append(node("h3","Described asset"),evidenceNode(record.describedResource,current));
    return card;
  }
+ function sourceIdentity(value){
+   return object(value)&&typeof value.repository==="string"&&value.repository.length===32&&/^[0-9a-f]{32}$/.test(value.repository)
+     &&typeof value.revision==="string"&&value.revision.length===64&&/^[0-9a-f]{64}$/.test(value.revision)
+     &&typeof value.path==="string"&&value.path.length>0&&value.path.length<=512;
+ }
+ function sourceReceipt(value){
+   return object(value)&&sourceIdentity(value.logical)&&sourceIdentity(value.contributor)
+     &&typeof value.digest==="string"&&value.digest.length===103&&/^sha384:[0-9a-f]{96}$/.test(value.digest)
+     &&Number.isSafeInteger(value.bytes)&&value.bytes>=0&&value.bytes<=256*1024;
+ }
+ function sameSourceIdentity(left,right){
+   return sourceIdentity(left)&&sourceIdentity(right)&&left.repository===right.repository&&left.revision===right.revision&&left.path===right.path;
+ }
+ function sameReceipt(left,right){
+   return sourceReceipt(left)&&sourceReceipt(right)&&sameSourceIdentity(left.logical,right.logical)&&sameSourceIdentity(left.contributor,right.contributor)&&left.digest===right.digest&&left.bytes===right.bytes;
+ }
+ function checkedCitation(citation){
+   if(!object(citation)||typeof citation.authoredResource!=="string")return false;
+   if([citation.receipt,citation.artifact,citation.simulation].filter(Boolean).length>1)return false;
+   if(citation.simulation)return nativeEvidenceAddress(citation)!==null;
+   if(citation.artifact)return typeof citation.resource==="string"&&citation.resource===citation.authoredResource
+     &&citation.artifact.resource===citation.resource&&citation.resource.startsWith("artifact://artifacts/")
+     &&nativeUuid(citation.resource.slice("artifact://artifacts/".length))&&typeof citation.artifact.mediaType==="string"
+     &&Number.isInteger(citation.artifact.bytes)&&citation.artifact.bytes>=0;
+   if(citation.receipt)return sourceReceipt(citation.receipt)&&typeof citation.resource==="string"&&citation.resource.startsWith("ontology://");
+   return citation.resource==null;
+ }
+ function checkedClaim(record,member,selection){
+   if(!exactRecord(record,selection,member.path)||!sourceReceipt(record.source))return false;
+   const summary=record.summary,concept=summary.concept,expected=member.concept;
+   if(!["resource","term","label","domain","scope","revision"].every(key=>concept[key]===expected[key])
+     ||!["kind","status","trust","freshness"].every(key=>summary[key]===member[key])
+     ||!Array.isArray(concept.types)||!concept.types.length||!Array.isArray(expected.types)||concept.types.length!==expected.types.length||!concept.types.every((value,index)=>typeof value==="string"&&value===expected.types[index]))return false;
+   if(!Array.isArray(record.sources)||record.sources.length>64||!record.sources.every(checkedCitation)||(record.describedResource!=null&&!checkedCitation(record.describedResource)))return false;
+   const encoder=new TextEncoder();
+   return encoder.encode(record.frontmatter).byteLength+encoder.encode(record.body).byteLength<=record.source.bytes;
+ }
+ function sameSelectedClaim(record,previous){
+   return sameReceipt(record.source,previous.source)&&record.frontmatter===previous.frontmatter&&record.body===previous.body
+     &&JSON.stringify(record.sources)===JSON.stringify(previous.sources)&&JSON.stringify(record.describedResource)===JSON.stringify(previous.describedResource)
+     &&JSON.stringify(record.warnings)===JSON.stringify(previous.warnings);
+ }
+ function withholdPeer(uri){
+   bundle={...bundle,concepts:bundle.concepts.filter(row=>row.concept.resource!==uri),incomplete:true};
+   searchEpoch++;$("matches").replaceChildren();$("search-status").textContent="Refresh the bundle to recheck results.";
+   reviewEpoch++;previewEpoch++;$("comparison").replaceChildren();$("preview").replaceChildren();
+   edgeEpoch++;$("edge-controls").replaceChildren();$("edges").replaceChildren(node("p","Refresh the bundle to recheck relationships.","muted"));
+   renderBundleStatus();renderKinds();renderConcepts();
+   $("claim-comparison").replaceChildren(node("p","The comparison is unavailable. Refresh the bundle to recheck access.","muted"));
+ }
+ $("claim-compare-form").addEventListener("submit",async event=>{
+   event.preventDefault();if(!bundle||!selectedRecord)return;
+   const view=bundle,previous=selectedRecord,subject=view.concepts.find(row=>row.concept.resource===selectedUri);
+   const uri=$("claim-peer").value,peer=peerCandidates(visibleConcepts()).find(row=>row.concept.resource===uri);
+   if(!subject||!peer){clearClaimComparison();$("claim-comparison").replaceChildren(node("p","Choose another visible claim.","muted"));return;}
+   const ticket=++claimEpoch,subjectTicket=++claimSubjectEpoch,domainTicket=domainEpoch,recordTicket=recordEpoch;
+   const subjectCurrent=()=>subjectTicket===claimSubjectEpoch&&domainEpoch===domainTicket&&recordEpoch===recordTicket&&selectedRecord===previous&&selectedUri===subject.concept.resource;
+   const current=()=>subjectCurrent()&&claimEpoch===ticket&&bundle===view&&$("claim-peer").value===uri;
+   $("claim-comparison").replaceChildren(node("p","Reading both claims and their current evidence…","muted"));
+   const reopen=async member=>{
+     try{const record=await read(member.concept.resource);return checkedClaim(record,member,view.selection)?record:null;}
+     catch{return null;}
+   };
+   const selectedRead=reopen(subject).then(record=>{
+     if(subjectCurrent()&&(!record||!sameSelectedClaim(record,previous)))unavailable("The selected claim or its required evidence could not be established. Refresh the bundle.");
+     return record;
+   });
+   const otherRead=reopen(peer).then(record=>{
+     if(current()&&!record)withholdPeer(uri);
+     return record;
+   });
+   const [left,right]=await Promise.all([selectedRead,otherRead]);
+   if(!current()||!left||!right)return;
+   const grid=node("div",undefined,"revision-comparison");
+   try{grid.append(comparisonCard("Selected claim",left,current),comparisonCard("Other claim",right,current));}
+   catch{clearClaimComparison();$("claim-comparison").replaceChildren(node("p","The comparison could not be displayed. Refresh to try again.","muted"));return;}
+   $("claim-comparison").replaceChildren(grid);
+ });
  $("compare-form").addEventListener("submit",async event=>{
    event.preventDefault();if(!bundle)return;
    const ticket=domainEpoch,version=++reviewEpoch,base={...bundle.selection},path=$("compare-path").value,proposedRevision=$("proposed-revision").value.trim(),proposed={...base,revision:proposedRevision};
@@ -656,6 +816,7 @@ summary{cursor:pointer}
  });
  function renderRecord(record,current){
    selectedRecord=record;$("compare-path").value=record.summary.path;$("amend-draft").disabled=false;$("draft-target").disabled=false;$("draft-cite").disabled=false;
+   renderClaimChoices(visibleConcepts());
    const summary=record.summary,term=summary.concept,uri=term.resource;
    const detail=$("detail");
    const tags=node("div",undefined,"controls");for(const value of [summary.kind,summary.status,summary.trust,summary.freshness])tags.append(node("span",value,"pill"));
