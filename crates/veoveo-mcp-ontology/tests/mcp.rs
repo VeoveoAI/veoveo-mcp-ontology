@@ -1025,6 +1025,111 @@ async fn native_sim_citations_bind_event_identity_and_current_task_access() {
     }).await.expect("bounded synthetic native evidence fixture");
 }
 
+#[tokio::test]
+async fn seven_citation_feedback_admits_complete_fresh_native_proofs() {
+    tokio::time::timeout(Duration::from_secs(90), async {
+        let fixture = SimulationFixture::start(true).await;
+        fixture.native.lock().unwrap().moved = true;
+        let mesh = &fixture.mesh;
+        let (mut batch, sim) = simulation::CitationBatch::fixture();
+        // Serially opening these five valid proofs would exceed the 15-second
+        // phase allowance. Three overlapping reads suffice in two waves.
+        batch.delay = Duration::from_millis(3200);
+        fixture.owner.lock().unwrap().citations = Some(batch);
+
+        let sources = [
+            sim[0].clone(),
+            sim[1].clone(),
+            format!("artifact://artifacts/{}", artifact::SECOND),
+            sim[2].clone(),
+            format!("artifact://artifacts/{}", artifact::FIRST),
+            sim[3].clone(),
+            sim[4].clone(),
+        ];
+        let mut base = selection();
+        base["revision"] = json!(next_revision());
+        let proposal = json!({
+            "base":base,"branch":{"kind":"working_branch","branch":"published"},
+            "path":"multi-source-feedback.md","change":"create","kind":"Feedback",
+            "title":"Measured comparison review","body":"A synthetic fixture's authored interpretation.",
+            "sources":sources.iter().map(|resource|json!({"resource":resource})).collect::<Vec<_>>(),
+            "target":{"selection":selection(),"path":"fork.md"}
+        });
+        let preview = mesh.call("ontology", "prepare_concept", proposal.clone()).await;
+        assert!(!denied(&preview), "{preview}");
+        let original = &preview["result"]["structuredContent"];
+        let checked = original["sources"].as_array().unwrap();
+        assert_eq!(checked.len(), sources.len());
+        for (source, expected) in checked.iter().zip(&sources) {
+            assert_eq!(source["resource"], expected.as_str());
+            if expected.starts_with("sim://") {
+                assert!(source["simulation"].is_object());
+            } else {
+                assert!(source["artifact"].is_object());
+            }
+        }
+        assert_eq!(original["describedResource"]["resource"], concept_uri("fork.md"));
+        {
+            let mut state = fixture.owner.lock().unwrap();
+            let batch = state.citations.as_mut().unwrap();
+            assert_eq!(batch.reads.len(), 10);
+            for address in &sim {
+                assert_eq!(batch.reads.iter().filter(|read| *read == address).count(), 2);
+            }
+            batch.delay = Duration::ZERO;
+            batch.reads.clear();
+            batch.withdraw_after_first = Some(sim[4].clone());
+        }
+        let withdrawn = mesh.call("ontology", "prepare_concept", proposal.clone()).await;
+        assert!(denied(&withdrawn), "fresh phase must reauthorize every cited event");
+        assert!(withdrawn["result"]["structuredContent"].is_null());
+        assert!(!withdrawn.to_string().contains("synthetic fixture's authored interpretation"));
+        {
+            let mut state = fixture.owner.lock().unwrap();
+            let batch = state.citations.as_mut().unwrap();
+            assert_eq!(batch.reads.iter().filter(|read| *read == &sim[4]).count(), 2);
+            batch.withdraw_after_first = None;
+            batch.denied = Some(sim[4].clone());
+            batch.reads.clear();
+        }
+        let blocked = mesh.call("ontology", "prepare_concept", proposal.clone()).await;
+        assert!(denied(&blocked));
+        assert!(blocked["result"]["structuredContent"].is_null());
+        // Refusing this one event cannot withhold an independent exact concept
+        // or an ordinary authorized Artifact-backed source.
+        let independent = format!(
+            "ontology://concepts/{P}/{}/a25vd2xlZGdl/term.md", next_revision()
+        );
+        assert!(read(mesh,&independent).await["error"].is_null());
+        let artifact = format!(
+            "ontology://concepts/{P}/{}/a25vd2xlZGdl/artifact.md", next_revision()
+        );
+        assert!(read(mesh,&artifact).await["error"].is_null());
+        {
+            let mut state = fixture.owner.lock().unwrap();
+            let batch = state.citations.as_mut().unwrap();
+            batch.denied = None;
+            batch.displaced = Some(sim[4].clone());
+        }
+        assert!(denied(&mesh.call("ontology","prepare_concept",proposal.clone()).await));
+        {
+            let mut state = fixture.owner.lock().unwrap();
+            let batch = state.citations.as_mut().unwrap();
+            batch.displaced = None;
+            batch.reads.clear();
+            batch.change_after_first = Some(sim[4].clone());
+        }
+        let changed = mesh.call("ontology","prepare_concept",proposal.clone()).await;
+        assert!(denied(&changed), "changed exact receipt must fence the unchanged projection");
+        assert!(changed["result"]["structuredContent"].is_null());
+        fixture.owner.lock().unwrap().citations.as_mut().unwrap().change_after_first = None;
+        let restored = mesh.call("ontology","prepare_concept",proposal).await;
+        assert!(!denied(&restored), "{restored}");
+        assert_eq!(restored["result"]["structuredContent"]["sources"], original["sources"]);
+        assert_eq!(restored["result"]["structuredContent"]["describedResource"], original["describedResource"]);
+    }).await.expect("bounded seven-citation native review fixture");
+}
+
 const MEASURED_BODY: &str = "Authored interpretation of the selected history.";
 const MEASURED_CHILD_BODY: &str = "Transitive native source.";
 

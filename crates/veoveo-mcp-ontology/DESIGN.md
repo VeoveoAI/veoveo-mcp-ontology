@@ -373,10 +373,28 @@ a native observation by labeling itself as one.
 Use the same rules for withdrawal, fresh review and incomplete results
 as for Artifact. Bound each peer's elapsed waits independently inside
 each request phase. A batch of slow simulation reads cannot spend the
-allowance for file records. Deduplicate an exact source in that phase
-only. A change of evidence during admission or ranking invalidates its
-dependent results. Recheck every dependency of a saved reference,
-proposal and comparison. The absence of a particular grant or server
+allowance for file records. Deduplicate an exact source in that phase only.
+When a readable parsed document names several direct Sim citations,
+collect only the canonical typed native addresses from that document and
+charge each distinct new visit against the existing closure bound. Open
+up to three of them concurrently using the same caller and native record
+reader. Preserve source order for the document and exact identity for
+every response, including across nested selections. Resolve local paths,
+other concepts and Artifact references through the existing traversal.
+
+The 15-second Sim allowance measures wall time spent waiting on Sim
+within a phase. A group of overlapping reads spends that elapsed interval
+once, including denied replies. Each call's deadline is at most ten
+seconds and cannot extend beyond the group's remaining absolute phase
+allowance. Stop starting new Sim reads on timeout or transport failure,
+retain any independently established results already in flight within
+the deadline, and record uncompleted checks as incomplete. A cancelled
+group cannot return unused allowance to a later group. Neither the
+Artifact allowance nor the outer operation deadlines change. A fresh
+phase starts with an empty proof cache and its own allowance. A change
+of evidence during admission or ranking invalidates its dependent
+results. Recheck every dependency of a saved reference, proposal and
+comparison. The absence of a particular grant or server
 leaves independent definitions readable. Keep this integration on the
 hosting side. The standalone Ontology contract has no Sim execution or
 runtime dependency.

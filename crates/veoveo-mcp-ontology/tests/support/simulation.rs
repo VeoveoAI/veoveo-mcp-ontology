@@ -48,8 +48,112 @@ pub enum ProducerRevision {
     ChangedAfterFirst,
 }
 
+// A separate typed reply set for the multi-citation proposal. The ordinary
+// one-record controls above retain their original exact behavior.
+pub const THIRD: &str = "019a5b30-0000-7000-8000-000000001005";
+const EAST: &str = "run-cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd:2";
+const DETOUR_EAST: &str = "run-efefefefefefefefefefefefefefefef:2";
+const WEST_REPORT: &str = "019a5b30-0000-7000-8000-000000000003";
+
+pub struct CitationBatch {
+    replies: BTreeMap<String, Value>,
+    pub reads: Vec<String>,
+    pub delay: Duration,
+    pub denied: Option<String>,
+    pub withdraw_after_first: Option<String>,
+    pub change_after_first: Option<String>,
+    pub displaced: Option<String>,
+}
+
+fn observation_uri(run: &str, point: &str) -> String {
+    format!("sim://runs/{run}/events/{point}")
+}
+
+impl CitationBatch {
+    /// The two history records and their own east events, and a separately
+    /// selected west origin. Each response has its own exact native subject.
+    pub fn fixture() -> (Self, [String; 5]) {
+        let addresses = [
+            observation_uri(RUN, POINT),
+            format!("sim://runs/{THIRD}/evidence"),
+            format!("sim://runs/{OTHER}/evidence"),
+            observation_uri(OTHER, EAST),
+            observation_uri(THIRD, DETOUR_EAST),
+        ];
+        let mut replies = BTreeMap::new();
+        for (run, point, entity, tick, report) in [
+            (RUN, POINT, "rover-west", 309, WEST_REPORT),
+            (OTHER, EAST, "rover-east", 348, super::artifact::FIRST),
+            (
+                THIRD,
+                DETOUR_EAST,
+                "rover-east",
+                449,
+                super::artifact::SECOND,
+            ),
+        ] {
+            let mut bound = member();
+            bound["task"] = json!(run);
+            bound["report"]["artifact"] = json!(report);
+            let origin = json!({"originTask":run,"eventRef":format!("runs/{run}/observation/{entity}"),"point":point});
+            let observation = json!({
+                "origin":origin,"meaning":meaning(),"definitionSource":source(),
+                "entity":entity,"tick":tick,"receipt":{"synthetic":true},"member":bound
+            });
+            replies.insert(observation_uri(run, point), observation);
+            if run != RUN {
+                let mut evidence = run_value();
+                evidence["run"] = json!(run);
+                evidence["report"] = bound["report"].clone();
+                evidence["historyMembers"] = json!([bound]);
+                evidence["history"]["historyTask"] = json!(run);
+                evidence["history"]["sources"][0]["task"] = json!(run);
+                evidence["history"]["sources"][0]["report"] = json!(report);
+                evidence["history"]["events"] = json!([origin]);
+                evidence["point"] = json!(point);
+                evidence["lastTick"] = json!(tick);
+                replies.insert(format!("sim://runs/{run}/evidence"), evidence);
+            }
+        }
+        (
+            Self {
+                replies,
+                reads: Vec::new(),
+                delay: Duration::ZERO,
+                denied: None,
+                withdraw_after_first: None,
+                change_after_first: None,
+                displaced: None,
+            },
+            addresses,
+        )
+    }
+
+    fn read(&mut self, address: &str) -> Option<(Value, Duration, bool)> {
+        let mut reply = self.replies.get(address)?.clone();
+        let repeated = self.reads.iter().any(|read| read == address);
+        self.reads.push(address.to_owned());
+        let denied = self.denied.as_deref() == Some(address)
+            || (repeated && self.withdraw_after_first.as_deref() == Some(address));
+        if repeated && self.change_after_first.as_deref() == Some(address) {
+            // Same admitted subject and visible projection, different exact
+            // native receipt. Only the private evidence stamp detects it.
+            reply["receipt"]["syntheticGeneration"] = json!(1);
+        }
+        if self.displaced.as_deref() == Some(address) {
+            if let Some(origin) = reply.get_mut("origin") {
+                origin["point"] = json!(OTHER_POINT);
+            } else {
+                reply["run"] = json!(RUN);
+            }
+        }
+        Some((reply, self.delay, denied))
+    }
+}
+
 #[derive(Default)]
 pub struct State {
+    pub citations: Option<CitationBatch>,
     pub denied_event: bool,
     pub event_class: Option<String>,
     pub denied_run: bool,
@@ -147,6 +251,20 @@ async fn read_event(
     context: RequestContext<RoleServer>,
 ) -> Result<ObservationEvidence, ErrorData> {
     hub_identity(&context)?;
+    let selected = owner
+        .state
+        .lock()
+        .unwrap()
+        .citations
+        .as_mut()
+        .and_then(|batch| batch.read(&observation_uri(&request.run.to_string(), &request.point)));
+    if let Some((reply, delay, denied)) = selected {
+        tokio::time::sleep(delay).await;
+        if denied {
+            return Err(unavailable());
+        }
+        return Ok(serde_json::from_value(reply).unwrap());
+    }
     assert_eq!(request.run.to_string(), RUN);
     assert!(matches!(request.point.as_str(), POINT | OTHER_POINT));
     let (denied, displaced, generation, delay, event_class) = {
@@ -198,6 +316,20 @@ async fn read_run(
 ) -> Result<RunEvidence, ErrorData> {
     hub_identity(&context)?;
     let id = request.run.to_string();
+    let selected = owner
+        .state
+        .lock()
+        .unwrap()
+        .citations
+        .as_mut()
+        .and_then(|batch| batch.read(&format!("sim://runs/{id}/evidence")));
+    if let Some((reply, delay, denied)) = selected {
+        tokio::time::sleep(delay).await;
+        if denied {
+            return Err(unavailable());
+        }
+        return Ok(serde_json::from_value(reply).unwrap());
+    }
     let (denied, displaced, record, changed, producer_revision, repeated) = {
         let mut state = owner.state.lock().unwrap();
         let record = state.world_records.get(&id).cloned();

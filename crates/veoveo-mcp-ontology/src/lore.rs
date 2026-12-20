@@ -7,12 +7,13 @@ use crate::{
     },
     simulation::{Citation, VerifiedSimulation},
 };
+use futures::{StreamExt as _, stream::FuturesUnordered};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use reqwest::{Client, Response, StatusCode, header::HeaderMap, redirect::Policy};
 use serde::Deserialize;
 use sha2::{Digest as _, Sha384};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     future::Future,
     sync::Arc,
     time::{Duration, Instant},
@@ -118,6 +119,7 @@ const ARTIFACT_ALLOWANCE: Duration = Duration::from_secs(8);
 const ARTIFACT_READ_LIMIT: Duration = Duration::from_secs(5);
 const SIM_ALLOWANCE: Duration = Duration::from_secs(15);
 const SIM_READ_LIMIT: Duration = Duration::from_secs(10);
+const SIM_IN_FLIGHT: usize = 3;
 struct PeerChecks<Key, Proof> {
     remaining: Duration,
     read_limit: Duration,
@@ -125,7 +127,7 @@ struct PeerChecks<Key, Proof> {
     incomplete: bool,
     seen: BTreeMap<Key, Option<Proof>>,
 }
-impl<Key: Ord, Proof: Clone> PeerChecks<Key, Proof> {
+impl<Key: Ord + Clone, Proof: Clone> PeerChecks<Key, Proof> {
     fn new(allowance: Duration, read_limit: Duration) -> Self {
         Self {
             remaining: allowance,
@@ -153,6 +155,10 @@ impl<Key: Ord, Proof: Clone> PeerChecks<Key, Proof> {
         let reply = fetch(timeout).await;
         // Charge elapsed time even for a denied or successful object read.
         self.remaining = self.remaining.saturating_sub(started.elapsed());
+        self.remember(key, reply)
+    }
+
+    fn remember(&mut self, key: Key, reply: Result<Option<Proof>, CallError>) -> Option<Proof> {
         if matches!(&reply, Err(CallError::Timeout(_) | CallError::Transport(_))) {
             self.unavailable = true;
             self.incomplete = true;
@@ -160,6 +166,78 @@ impl<Key: Ord, Proof: Clone> PeerChecks<Key, Proof> {
         let proof = reply.ok().flatten();
         self.seen.insert(key, proof.clone());
         proof
+    }
+
+    /// The phase cache is locked for the entire group. No two groups can
+    /// spend the same allowance or issue duplicate reads for the same key.
+    async fn read_sim_group<Input, F, Fut>(
+        &mut self,
+        requests: Vec<(Key, Input)>,
+        mut fetch: F,
+    ) -> BTreeMap<Key, Option<Proof>>
+    where
+        F: FnMut(Input, Duration) -> Fut,
+        Fut: Future<Output = Result<Option<Proof>, CallError>>,
+    {
+        let mut keys = BTreeSet::new();
+        let mut pending = VecDeque::new();
+        for (key, input) in requests {
+            if keys.insert(key.clone()) && !self.seen.contains_key(&key) {
+                pending.push_back((key, input));
+            }
+        }
+        if !pending.is_empty() {
+            let started = Instant::now();
+            // Reserve first. Dropping this future on an enclosing deadline
+            // cannot leave the cancelled work's allowance available again.
+            let allowance = std::mem::take(&mut self.remaining);
+            let previously_incomplete = self.incomplete;
+            self.incomplete = true;
+            let deadline = started + allowance;
+            let mut running = FuturesUnordered::new();
+            loop {
+                while !self.unavailable && running.len() < SIM_IN_FLIGHT {
+                    let now = Instant::now();
+                    let timeout = deadline.saturating_duration_since(now).min(self.read_limit);
+                    if timeout.is_zero() {
+                        break;
+                    }
+                    let Some((key, input)) = pending.pop_front() else {
+                        break;
+                    };
+                    let read = fetch(input, timeout);
+                    let expires = tokio::time::Instant::from_std(now + timeout);
+                    running.push(async move {
+                        let reply = if tokio::time::Instant::now() >= expires {
+                            Err(CallError::Timeout(timeout))
+                        } else {
+                            match tokio::time::timeout_at(expires, read).await {
+                                Ok(reply) if tokio::time::Instant::now() < expires => reply,
+                                _ => Err(CallError::Timeout(timeout)),
+                            }
+                        };
+                        (key, reply)
+                    });
+                }
+                let Some((key, reply)) = running.next().await else {
+                    break;
+                };
+                let _ = self.remember(key, reply);
+            }
+            // Charge elapsed wall waiting, not the total of overlapping
+            // individual read durations. Already finished proofs stay usable.
+            self.remaining = allowance.saturating_sub(started.elapsed());
+            self.incomplete = previously_incomplete || self.unavailable || !pending.is_empty();
+            for (key, _) in pending {
+                self.seen.insert(key, None);
+            }
+        }
+        keys.into_iter()
+            .map(|key| {
+                let proof = self.seen.get(&key).cloned().flatten();
+                (key, proof)
+            })
+            .collect()
     }
 }
 
@@ -268,17 +346,19 @@ impl Reader {
             })
             .await
     }
-    pub(crate) async fn simulation(
+    pub(crate) async fn simulations(
         &self,
-        address: ResourceUri,
-        citation: Citation,
-    ) -> Option<VerifiedSimulation> {
-        let caller = self.caller.clone();
+        requests: Vec<(ResourceUri, Citation)>,
+    ) -> BTreeMap<ResourceUri, Option<VerifiedSimulation>> {
+        if requests.is_empty() {
+            return BTreeMap::new();
+        }
+        let caller = &self.caller;
         self.simulation
             .lock()
             .await
-            .read(address, move |timeout| async move {
-                citation.read(caller, timeout).await
+            .read_sim_group(requests, |citation, timeout| {
+                citation.read(caller.clone(), timeout)
             })
             .await
     }
@@ -627,6 +707,201 @@ async fn checked_file(response: Response, logical: SourceIdentity) -> Result<Fil
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn sim_group_refills_while_first_read_is_held_and_deduplicates() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::sync::{Semaphore, mpsc};
+
+        let gates = Arc::new([Semaphore::new(0), Semaphore::new(0), Semaphore::new(0)]);
+        let live = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let (started, mut entered) = mpsc::unbounded_channel();
+        let reads = tokio::spawn({
+            let gates = gates.clone();
+            let peak = peak.clone();
+            async move {
+                let mut peer = PeerChecks::new(Duration::from_secs(5), Duration::from_secs(5));
+                let proofs = peer
+                    .read_sim_group(
+                        (0..5).chain([0, 4]).map(|key| (key, key)).collect(),
+                        |key, _| {
+                            let gates = gates.clone();
+                            let live = live.clone();
+                            let peak = peak.clone();
+                            let started = started.clone();
+                            async move {
+                                let count = live.fetch_add(1, Ordering::SeqCst) + 1;
+                                peak.fetch_max(count, Ordering::SeqCst);
+                                started.send(key).unwrap();
+                                if let Some(gate) = gates.get(key) {
+                                    gate.acquire().await.unwrap().forget();
+                                }
+                                live.fetch_sub(1, Ordering::SeqCst);
+                                Ok(Some(key))
+                            }
+                        },
+                    )
+                    .await;
+                let cached = peer
+                    .read_sim_group(
+                        vec![(0, 0)],
+                        |_, _| -> std::future::Ready<Result<Option<usize>, CallError>> {
+                            panic!("the phase must reuse its exact observed key")
+                        },
+                    )
+                    .await;
+                assert_eq!(cached[&0], Some(0));
+                assert!(!peer.incomplete);
+                proofs
+            }
+        });
+
+        tokio::time::timeout(Duration::from_secs(3), async {
+            let mut first = BTreeSet::new();
+            for _ in 0..3 {
+                first.insert(entered.recv().await.unwrap());
+            }
+            assert_eq!(first, BTreeSet::from([0, 1, 2]));
+            assert!(
+                entered.try_recv().is_err(),
+                "only three calls may be in flight"
+            );
+            // Two slots refill before the held first read is allowed to finish.
+            gates[1].add_permits(1);
+            gates[2].add_permits(1);
+            let next =
+                BTreeSet::from([entered.recv().await.unwrap(), entered.recv().await.unwrap()]);
+            assert_eq!(next, BTreeSet::from([3, 4]));
+            assert_eq!(peak.load(Ordering::SeqCst), SIM_IN_FLIGHT);
+            assert!(!reads.is_finished());
+            gates[0].add_permits(1);
+            let proofs = reads.await.unwrap();
+            assert_eq!(
+                proofs,
+                (0..5)
+                    .map(|key| (key, Some(key)))
+                    .collect::<BTreeMap<_, _>>()
+            );
+            assert!(
+                entered.try_recv().is_err(),
+                "a duplicate must not be fetched"
+            );
+        })
+        .await
+        .expect("held-first fixture has a bounded completion");
+    }
+
+    #[tokio::test]
+    async fn sim_group_keeps_completed_proofs_and_denials_at_absolute_ceiling() {
+        let mut peer = PeerChecks::new(Duration::from_millis(100), Duration::from_secs(10));
+        let output = peer
+            .read_sim_group(vec![(0, 0), (1, 1), (2, 2)], |index, _| async move {
+                match index {
+                    0 => Ok(Some(0)),
+                    1 => Err(CallError::Rejected {
+                        code: -32602,
+                        message: "fixture object denied".into(),
+                    }),
+                    _ => std::future::pending().await,
+                }
+            })
+            .await;
+        assert_eq!(output, BTreeMap::from([(0, Some(0)), (1, None), (2, None)]));
+        assert!(peer.incomplete && peer.unavailable);
+        assert!(peer.remaining.is_zero());
+        let cached = peer
+            .read_sim_group(
+                vec![(0, 0), (3, 3)],
+                |_, _| -> std::future::Ready<Result<Option<i32>, CallError>> {
+                    panic!("the exhausted phase cannot start another read")
+                },
+            )
+            .await;
+        assert_eq!(cached, BTreeMap::from([(0, Some(0)), (3, None)]));
+
+        // A separate phase can reopen all the addresses. An ordinary object
+        // denial by itself neither blocks the other object nor marks a gap.
+        let mut recheck = PeerChecks::new(Duration::from_secs(1), Duration::from_secs(1));
+        let output = recheck
+            .read_sim_group(vec![(0, 0), (1, 1)], |key, _| async move {
+                if key == 0 {
+                    Err(CallError::Rejected {
+                        code: -32602,
+                        message: "fixture denial".into(),
+                    })
+                } else {
+                    Ok(Some(key))
+                }
+            })
+            .await;
+        assert_eq!(output, BTreeMap::from([(0, None), (1, Some(1))]));
+        assert!(!recheck.incomplete);
+    }
+
+    #[tokio::test]
+    async fn sim_group_stops_new_calls_after_transport_failure() {
+        let mut peer = PeerChecks::new(Duration::from_secs(1), Duration::from_secs(1));
+        let failed = Arc::new(tokio::sync::Semaphore::new(0));
+        let output = peer
+            .read_sim_group((0..5).map(|key| (key, key)).collect(), |key, _| {
+                let failed = failed.clone();
+                async move {
+                    match key {
+                        0 => {
+                            failed.add_permits(2);
+                            Err(CallError::Transport("fixture interruption".into()))
+                        }
+                        1 | 2 => {
+                            failed.acquire().await.unwrap().forget();
+                            Ok(Some(key))
+                        }
+                        _ => panic!("transport failure must stop the group's refill"),
+                    }
+                }
+            })
+            .await;
+        assert_eq!(
+            output,
+            BTreeMap::from([(0, None), (1, Some(1)), (2, Some(2)), (3, None), (4, None)])
+        );
+        assert!(peer.unavailable && peer.incomplete);
+    }
+
+    #[tokio::test]
+    async fn cancelling_sim_group_does_not_refund_a_phase_or_reuse_an_unverified_read() {
+        let mut peer = PeerChecks::<u32, u32>::new(Duration::from_secs(5), Duration::from_secs(5));
+        let entered = tokio::sync::Notify::new();
+        {
+            let read = peer.read_sim_group(vec![(1, 1)], |_, _| async {
+                entered.notify_one();
+                std::future::pending().await
+            });
+            tokio::pin!(read);
+            tokio::select! {
+                () = entered.notified() => {}
+                _ = &mut read => panic!("cancelled fixture read returned"),
+            }
+            // Dropping the group is what an enclosing bundle deadline does.
+        }
+        assert!(peer.remaining.is_zero() && peer.incomplete);
+        let result = peer
+            .read_sim_group(
+                vec![(1, 1), (2, 2)],
+                |_, _| -> std::future::Ready<Result<Option<u32>, CallError>> {
+                    panic!("the cancelled phase has no unspent allowance")
+                },
+            )
+            .await;
+        assert_eq!(result, BTreeMap::from([(1, None), (2, None)]));
+        assert!(peer.incomplete);
+        let mut next = PeerChecks::new(Duration::from_secs(1), Duration::from_secs(1));
+        assert_eq!(
+            next.read_sim_group(vec![(1, 1)], |key, _| async move { Ok(Some(key)) })
+                .await,
+            BTreeMap::from([(1, Some(1))])
+        );
+    }
+
     #[test]
     fn native_locations_have_one_canonical_immutable_identity() {
         let repository = "a".repeat(32);

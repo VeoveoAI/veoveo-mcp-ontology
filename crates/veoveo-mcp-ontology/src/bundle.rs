@@ -55,6 +55,15 @@ struct NativeEvidence {
     simulation: Option<VerifiedSimulation>,
 }
 impl NativeEvidence {
+    fn simulation(resource: ResourceUri, proof: VerifiedSimulation) -> Self {
+        Self {
+            resource,
+            receipt: None,
+            artifact: None,
+            simulation: Some(proof),
+        }
+    }
+
     fn reference(&self, raw: &str, id: Option<String>) -> SourceReference {
         SourceReference {
             id,
@@ -365,6 +374,12 @@ impl<'a> Resolver<'a> {
                 )
                 .map(|(raw, derived)| (raw.to_owned(), derived))
                 .collect::<Vec<_>>();
+            self.prefetch_simulation(
+                &selection,
+                &path,
+                references.iter().map(|(raw, _)| raw.as_str()),
+            )
+            .await?;
             let mut sources = BTreeSet::new();
             let mut dependencies = BTreeSet::new();
             let mut visible = true;
@@ -467,11 +482,49 @@ impl<'a> Resolver<'a> {
             simulation: None,
         })
     }
+    /// Prefetch only native Sim records explicitly referenced by the current
+    /// readable document. Local and recursive references still follow the same
+    /// serial resolver. Charge the visits before sending any new native call.
+    async fn prefetch_simulation<'b>(
+        &mut self,
+        selection: &BundleSelection,
+        path: &RelativePath,
+        references: impl IntoIterator<Item = &'b str>,
+    ) -> Result<(), ReadError> {
+        let mut distinct = BTreeSet::new();
+        let mut requests = Vec::new();
+        for raw in references {
+            if self.native.contains_key(raw)
+                || !matches!(
+                    okf::reference(path, raw, &self.scopes[selection].scan.paths, false),
+                    Ok(Reference::Native)
+                )
+            {
+                continue;
+            }
+            if let Some((address, citation)) = Citation::parse(raw)
+                && distinct.insert(address.clone())
+            {
+                requests.push((address, citation));
+            }
+        }
+        Budget::add(&mut self.budget.visits, requests.len(), MAX_FILES)?;
+        for (address, proof) in self.reader.simulations(requests).await {
+            self.native.insert(
+                address.as_str().to_owned(),
+                proof.map(|proof| NativeEvidence::simulation(address, proof)),
+            );
+        }
+        Ok(())
+    }
+
     async fn native(&mut self, raw: &str) -> Result<bool, ReadError> {
         if let Some(found) = self.native.get(raw) {
             return Ok(found.is_some());
         }
         Budget::add(&mut self.budget.visits, 1, MAX_FILES)?;
+        // Direct Sim citations were resolved by prefetch_simulation and
+        // must already be present in the request-local map above.
         let result = if let Ok(ArtifactResource::Artifact(artifact)) = ArtifactResource::parse(raw)
         {
             let address = ArtifactResource::Artifact(artifact)
@@ -490,16 +543,6 @@ impl<'a> Resolver<'a> {
                     receipt: None,
                     artifact: Some(proof),
                     simulation: None,
-                })
-        } else if let Some((address, citation)) = Citation::parse(raw) {
-            self.reader
-                .simulation(address.clone(), citation)
-                .await
-                .map(|proof| NativeEvidence {
-                    resource: address,
-                    receipt: None,
-                    artifact: None,
-                    simulation: Some(proof),
                 })
         } else if let Ok(OntologyResource::Concept {
             repository,
@@ -694,6 +737,17 @@ impl Bundle {
         tokio::time::timeout(DEADLINE, async {
             let mut resolver = Resolver::new(reader);
             resolver.scope(selection).await?;
+            resolver
+                .prefetch_simulation(
+                    selection,
+                    path,
+                    document
+                        .sources
+                        .iter()
+                        .map(|source| source.resource.as_str())
+                        .chain(document.resource.as_deref()),
+                )
+                .await?;
             let mut sources = Vec::new();
             for source in &document.sources {
                 sources.push(
