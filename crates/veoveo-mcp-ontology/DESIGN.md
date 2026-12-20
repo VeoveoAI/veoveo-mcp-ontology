@@ -714,9 +714,21 @@ Return the resulting citations in the tool preview. Preparing an amendment
 keeps existing citations. A selected App record exposes its native address
 for review through the admitted read-only navigation.
 
-On focus refresh, re-admit the displayed current or exact bundle and the
-selected record. Clear stale comparisons and material immediately and preserve
-only the still-admitted selection. Do not persist App state to browser storage.
+Distinguish initial focus in the embedded explorer from returning after
+leaving it. The first pointer or keyboard selection must reach its target
+even if the definition took time to load. On returning from another
+window or a hidden page, re-admit the displayed current or exact bundle
+and the selected record. Clear stale comparisons and material immediately.
+Preserve only a still-admitted selection. Keep the same checks for a
+retained world. Do not persist App state to browser storage.
+
+For a concept already admitted by its bundle, request its definition
+and the first page of adjacent statements independently. Display the
+definition as soon as its own checks pass. Display statements only after
+both checks pass for the same selection. Discard late or failed results,
+including a page that arrives before a refused definition. A locator
+supplied by the host must still pass its exact membership and source
+checks. Never prefetch another concept or the pages behind a cursor.
 
 Generate draft files for concepts, hypotheses, findings, feedback and
 corrections. An authored finding must identify its evidence. Feedback

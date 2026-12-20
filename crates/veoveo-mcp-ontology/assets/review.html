@@ -254,7 +254,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
 (()=>{
  const $=id=>document.getElementById(id);
  let domainEpoch=0,recordEpoch=0,searchEpoch=0,pageEpoch=0,edgeEpoch=0,initialized=false;
- let cursor=null,nextCursor=null,previous=[],bundle=null,bundleStatus="",selectedDomain=null,selectedUri=null,lastRecordRead=0;
+ let cursor=null,nextCursor=null,previous=[],bundle=null,bundleStatus="",selectedDomain=null,selectedUri=null;
  let currentMode=false,selectedPublisher=null,domainRows=[],rechecking=false,loadingDomain=null;
  let publisherButtons=new Map(),pendingContext=null,drawerOpen=false,neighborHistory=[],locationWritable=true;
  let graphObserver=null,graphFrame=null;
@@ -468,17 +468,22 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
        queueMode="all";renderQueueModes();$("queue-kind").value="";$("filter").value="";
      }
    }else if(navigation==="direct")neighborHistory=[];
-   ownedBookmark=null;resetRecord();selectedUri=uri;lastRecordRead=Date.now();renderConcepts();const ticket=domainEpoch,recordTicket=++recordEpoch;
+   ownedBookmark=null;resetRecord();selectedUri=uri;renderConcepts();const ticket=domainEpoch,recordTicket=++recordEpoch;
    const current=()=>ticket===domainEpoch&&recordTicket===recordEpoch&&selectedUri===uri;
    const member=bundle.concepts.find(row=>row.concept.resource===uri);
    $("detail").replaceChildren(node("h2",member.concept.label,"detail-title"),node("p",member.kind+" · "+member.status,"muted"),node("p","Reading the exact definition and its sources…","loading-block"));
    try{
-     const record=await read(uri);if(!current())return;
+     const recordRead=read(uri);
+     const firstPage=readRelationshipPage(uri,null).catch(()=>{
+       if(current())unavailable("Current relationships are unavailable. Open the publisher again.");
+       return null;
+     });
+     const record=await recordRead;if(!current())return;
      if(record.summary?.concept?.resource!==uri||!exactRecord(record,bundle.selection,member.path)||!sourceReceipt(record.source))throw Error();
      conceptMember(record.summary.concept);
      if(!["kind","status","trust","freshness"].every(key=>record.summary[key]===member[key]))throw Error();
      renderRecord(record,current);
-     await relationshipPage(uri,current,null,[]);
+     await relationshipPage(uri,current,null,[],firstPage);
      if(current()){if(bookmark)void writeBookmark(record,current,bookmark==="replace"?"replace":"push",navigation==="neighbor"?predecessor:null);else if(navigation==="initial"||navigation==="restore")markLocationDisplay(record);}
    }catch{if(current())unavailable("The selected concept or a required source is unavailable.");}
  }
@@ -659,16 +664,20 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
    const elements=[surface];if(page.items.length)elements.push(exact);
    return {elements,attach:()=>{redraw=watchGraph(canvas,()=>graphGeometry(canvas,rootBox,visible,drawing,active),current);}};
  }
- async function relationshipPage(uri,current,cursor,history){
+ async function readRelationshipPage(uri,cursor){
+   const page=await call("relationships",{filters:{subject:uri,direction:"both"},limit:100,...(cursor?{cursor}:{})});
+   if(!Array.isArray(page?.items)||page.items.some(statement=>{
+     const source=statement?.subject?.["@id"],target=statement?.object?.["@id"];
+     return typeof source!=="string"||typeof target!=="string"||typeof statement.predicate!=="string"||source!==uri&&target!==uri;
+   }))throw Error();
+   return page;
+ }
+ async function relationshipPage(uri,current,cursor,history,firstPage=null){
    if(!current())return;stopGraph();const ticket=++edgeEpoch,target=$("edges"),controls=$("edge-controls");
    target.replaceChildren(node("p","Checking the directed relationships…","loading-block"));controls.replaceChildren();
    try{
-     const page=await call("relationships",{filters:{subject:uri,direction:"both"},limit:100,...(cursor?{cursor}:{})});
-     if(!current()||ticket!==edgeEpoch)return;
-     if(!Array.isArray(page?.items)||page.items.some(statement=>{
-       const source=statement?.subject?.["@id"],target=statement?.object?.["@id"];
-       return typeof source!=="string"||typeof target!=="string"||typeof statement.predicate!=="string"||source!==uri&&target!==uri;
-     }))throw Error();
+     const page=await (firstPage??readRelationshipPage(uri,cursor));
+     if(!current()||ticket!==edgeEpoch||!page)return;
      const pageCurrent=()=>current()&&ticket===edgeEpoch;
      const map=relationshipMap(uri,page,pageCurrent);target.replaceChildren(...map.elements);map.attach();
      if(!page.items.length)target.append(node("p","No adjacent statements established on this page.","muted"));
@@ -928,8 +937,8 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      clearSelection();$("domain-title").textContent="Retained world";$("domain-state").textContent="Class resolution could not be established. Reopen the retained world to inspect the exact declarations.";
    }}
  });
- async function recheckWorld(){
-   if(!worldMode||!retainedWorld||worldChecking||document.hidden||Date.now()-lastWorldRead<60000)return;
+ async function recheckWorld(returning=false){
+   if(!worldMode||!retainedWorld||worldChecking||document.hidden||!returning&&Date.now()-lastWorldRead<60000)return;
    worldChecking=true;
    const value=retainedWorld;
    try{await openWorld(value.evidence,{revision:value.revision,interpretation:value.interpretation,class:$("world-class").value,relationship:$("world-relationship").value});}
@@ -1197,7 +1206,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
        showBundle(result,"Linked exact revision","Exact revision review",{auto:false});
      }
      const member=conceptMember(concept);if(!checkedClaim(record,member,selection))throw Error();
-     selectedUri=uri;lastRecordRead=Date.now();renderConcepts();const recordTicket=++recordEpoch,current=()=>ticket===domainEpoch&&recordTicket===recordEpoch&&selectedUri===uri;
+     selectedUri=uri;renderConcepts();const recordTicket=++recordEpoch,current=()=>ticket===domainEpoch&&recordTicket===recordEpoch&&selectedUri===uri;
      renderRecord(record,current);await relationshipPage(uri,current,null,[]);if(current())markLocationDisplay(record);
    }catch{if(ticket===domainEpoch)unavailable("The linked definition or its required sources are unavailable.");}
  }
@@ -1266,8 +1275,8 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  }
  veoveoApp.onToolInput?.(args=>{if(initialized)restoreContext(args);else pendingContext={args};});
  async function recheck(){
-   if(!initialized||!bundle||rechecking||Date.now()-lastRecordRead<5000)return;
-   rechecking=true;lastRecordRead=Date.now();const uri=selectedUri,publisher=selectedPublisher,selection=bundle.selection,label=$("domain-title").textContent,expectedEpoch=domainEpoch+1,history=[...neighborHistory],owner=ownedBookmark;
+   if(!initialized||!bundle||rechecking)return;
+   rechecking=true;const uri=selectedUri,publisher=selectedPublisher,selection=bundle.selection,label=$("domain-title").textContent,expectedEpoch=domainEpoch+1,history=[...neighborHistory],owner=ownedBookmark;
    try{
      if(currentMode)await openDomain(publisher,{auto:false});else await openExact(selection,{auto:false,label});
      if(domainEpoch===expectedEpoch&&bundle&&sameSelection(bundle.selection,selection)&&!selectedUri&&uri&&bundle.concepts.some(row=>row.concept.resource===uri)){
@@ -1276,9 +1285,16 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      }
    }finally{rechecking=false;}
  }
- window.addEventListener("focus",()=>{if(worldMode)recheckWorld();else recheck();});
- document.addEventListener("visibilitychange",()=>{if(!document.hidden){if(worldMode)recheckWorld();else recheck();}});
- window.setInterval?.(recheckWorld,60000);
+ let hasFocused=document.hasFocus?.()===true,departed=document.hidden===true;
+ function returnToView(){
+   if(!departed||document.hidden)return;
+   departed=false;
+   if(worldMode)recheckWorld(true);else recheck();
+ }
+ window.addEventListener("blur",()=>{if(hasFocused)departed=true;});
+ window.addEventListener("focus",()=>{hasFocused=true;returnToView();});
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)departed=true;else returnToView();});
+ window.setInterval?.(()=>recheckWorld(),60000);
  async function start(){
    try{await veoveoApp.connect("Ontology");initialized=true;const context=pendingContext;pendingContext=null;if(context)restoreContext(context.args,true);else page();}
    catch{$("status").textContent="The review App could not connect to its host.";}
