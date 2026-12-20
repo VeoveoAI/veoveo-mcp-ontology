@@ -1560,7 +1560,7 @@ async fn seven_citation_feedback_admits_complete_fresh_native_proofs() {
         let mesh = &fixture.mesh;
         let (mut batch, sim) = simulation::CitationBatch::fixture();
         // Serially opening these five valid proofs would exceed the 15-second
-        // phase allowance. Three overlapping reads suffice in two waves.
+        // phase allowance. Two overlapping reads suffice in three waves.
         batch.delay = Duration::from_millis(3200);
         fixture.owner.lock().unwrap().citations = Some(batch);
 
@@ -1837,6 +1837,224 @@ async fn withdrawing_one_native_source_during_embedding_fences_global_and_exact_
             }
         }
     }).await.expect("bounded two-authority snapshot withdrawal fixture");
+}
+
+#[tokio::test]
+async fn native_failure_and_denial_withhold_shared_claims_with_distinct_completeness() {
+    let fixture = SimulationFixture::start(true).await;
+    let mesh = &fixture.mesh;
+    let bundle_uri = format!(
+        "ontology://domains/{P}/revisions/{}/a25vd2xlZGdl",
+        revision()
+    );
+    let baseline = contents(&read(mesh, &bundle_uri).await, &bundle_uri);
+    assert!(baseline["incomplete"].is_null());
+    for path in [
+        "measured.md",
+        "measured-child.md",
+        "feedback-event.md",
+        "feedback-both.md",
+    ] {
+        assert!(has(&baseline, path));
+    }
+
+    for (denied_event, internal, displaced, incomplete) in [
+        (true, false, false, false),
+        (false, true, false, true),
+        (false, false, true, true),
+    ] {
+        {
+            let mut state = fixture.owner.lock().unwrap();
+            state.denied_event = denied_event;
+            state.event_internal_error = internal;
+            state.displaced_event = displaced;
+            state.reads.clear();
+        }
+        let tool = mesh.call("ontology", "review_bundle", selection()).await;
+        assert!(!denied(&tool), "independent concepts remain available");
+        let view = &tool["result"]["structuredContent"];
+        assert_eq!(
+            view["incomplete"],
+            if incomplete { json!(true) } else { Value::Null }
+        );
+        // One failed observation is shared across a finding, its descendant
+        // and both direct feedback references. Independent proofs still run.
+        for path in [
+            "measured.md",
+            "measured-child.md",
+            "measurement-only.md",
+            "feedback-event.md",
+            "feedback-both.md",
+        ] {
+            assert!(!has(view, path), "{path}");
+        }
+        for path in [
+            "term.md",
+            "run-only.md",
+            "feedback-run.md",
+            "artifact.md",
+            "z-independent-artifact.md",
+        ] {
+            assert!(has(view, path), "{path}");
+        }
+        assert!(
+            !view
+                .to_string()
+                .contains("private synthetic observation failure")
+        );
+        {
+            let mut state = fixture.owner.lock().unwrap();
+            let mut reads = std::mem::take(&mut state.reads);
+            reads.sort();
+            assert_eq!(
+                reads,
+                ["run", simulation::POINT, simulation::OTHER_POINT],
+                "shared and independent native reads occur once each"
+            );
+        }
+        let resource = contents(&read(mesh, &bundle_uri).await, &bundle_uri);
+        assert_eq!(
+            &resource, view,
+            "the exact tool and resource use the same failure classification"
+        );
+        {
+            let mut state = fixture.owner.lock().unwrap();
+            let mut reads = std::mem::take(&mut state.reads);
+            reads.sort();
+            assert_eq!(reads, ["run", simulation::POINT, simulation::OTHER_POINT]);
+        }
+        assert!(read(mesh, &concept_uri("measured.md")).await["error"].is_object());
+        assert!(read(mesh, &source_uri("feedback-event.md")).await["error"].is_object());
+        if incomplete {
+            fixture.texts.lock().unwrap().clear();
+            let query = json!({"parts":[{"type":"text","text":"Measured finding"}],"limit":20});
+            let global = mesh
+                .call("ontology", "search_knowledge", query.clone())
+                .await;
+            assert!(
+                denied(&global),
+                "a partial view cannot become a complete global ranking"
+            );
+            assert!(fixture.texts.lock().unwrap().is_empty());
+            assert_measured_claims_absent(&global);
+            let scoped = mesh
+                .call(
+                    "ontology",
+                    "search_domain",
+                    json!({"selection":selection(),"query":query}),
+                )
+                .await;
+            assert_eq!(scoped["result"]["structuredContent"]["incomplete"], true);
+            rank_hit(&scoped, &concept_uri("run-only.md"));
+            assert_measured_claims_absent(&scoped);
+        }
+    }
+    {
+        let mut state = fixture.owner.lock().unwrap();
+        state.denied_event = false;
+        state.event_internal_error = false;
+        state.displaced_event = false;
+    }
+    assert_eq!(
+        contents(&read(mesh, &bundle_uri).await, &bundle_uri),
+        baseline
+    );
+}
+
+#[tokio::test]
+async fn artifact_unavailable_state_and_indeterminate_proofs_have_distinct_completeness() {
+    let fixture = SimulationFixture::start(true).await;
+    let uri = format!(
+        "ontology://domains/{P}/revisions/{}/a25vd2xlZGdl",
+        revision()
+    );
+    let baseline = contents(&read(&fixture.mesh, &uri).await, &uri);
+    assert!(baseline["incomplete"].is_null());
+    for (failure, displaced, incomplete) in [
+        (Some(artifact::Failure::Unavailable), false, false),
+        (Some(artifact::Failure::Internal), false, true),
+        (Some(artifact::Failure::MissingSize), false, true),
+        (None, true, true),
+    ] {
+        {
+            let mut artifact = fixture.artifact.lock().unwrap();
+            artifact.failure = failure;
+            artifact.displaced = displaced;
+            artifact.reads.clear();
+        }
+        let view = contents(&read(&fixture.mesh, &uri).await, &uri);
+        assert_eq!(
+            view["incomplete"],
+            if incomplete { json!(true) } else { Value::Null }
+        );
+        for path in [
+            "artifact.md",
+            "measured.md",
+            "measured-child.md",
+            "feedback-run.md",
+            "feedback-artifact.md",
+        ] {
+            assert!(!has(&view, path), "{path}");
+        }
+        for path in [
+            "z-independent-artifact.md",
+            "measurement-only.md",
+            "run-only.md",
+            "term.md",
+        ] {
+            assert!(has(&view, path), "{path}");
+        }
+        assert!(
+            !view
+                .to_string()
+                .contains("private synthetic Artifact failure")
+        );
+        let mut reads = fixture.artifact.lock().unwrap().reads.clone();
+        reads.sort();
+        assert_eq!(reads, [artifact::FIRST, artifact::SECOND]);
+    }
+    {
+        let mut artifact = fixture.artifact.lock().unwrap();
+        artifact.failure = None;
+        artifact.displaced = false;
+    }
+    assert_eq!(contents(&read(&fixture.mesh, &uri).await, &uri), baseline);
+}
+
+#[tokio::test]
+async fn retained_world_native_proof_and_recheck_preserve_indeterminate_errors() {
+    let fixture = SimulationFixture::start(true).await;
+    let mesh = &fixture.mesh;
+    let uri = world_uri(world::A);
+    fixture.owner.lock().unwrap().world_records = world::records();
+    let baseline = contents(&read(mesh, &uri).await, &uri);
+    for (denial, displaced, internal_after, code) in [
+        (true, false, None, -32602),
+        (false, true, None, -32603),
+        (false, false, Some(0), -32603),
+        (false, false, Some(1), -32603),
+    ] {
+        {
+            let mut owner = fixture.owner.lock().unwrap();
+            owner.denied_run = denial;
+            owner.displaced_run = displaced;
+            owner.run_internal_error_after = internal_after;
+            owner.reads.clear();
+        }
+        let result = read(mesh, &uri).await;
+        assert_eq!(result["error"]["code"], code);
+        assert!(result["result"].is_null());
+        assert!(!result.to_string().contains("private synthetic run failure"));
+        let reads = &fixture.owner.lock().unwrap().reads;
+        assert_eq!(reads.len(), if internal_after == Some(1) { 2 } else { 1 });
+    }
+    {
+        let mut owner = fixture.owner.lock().unwrap();
+        owner.denied_run = false;
+        owner.displaced_run = false;
+        owner.run_internal_error_after = None;
+    }
+    assert_eq!(contents(&read(mesh, &uri).await, &uri), baseline);
 }
 
 #[tokio::test]

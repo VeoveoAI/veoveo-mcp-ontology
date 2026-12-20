@@ -155,8 +155,11 @@ impl CitationBatch {
 pub struct State {
     pub citations: Option<CitationBatch>,
     pub denied_event: bool,
+    pub event_internal_error: bool,
     pub event_class: Option<String>,
     pub denied_run: bool,
+    /// Fail after this many successful run reads, within a controlled test.
+    pub run_internal_error_after: Option<usize>,
     pub displaced_event: bool,
     pub displaced_run: bool,
     pub change_after_first: bool,
@@ -267,7 +270,7 @@ async fn read_event(
     }
     assert_eq!(request.run.to_string(), RUN);
     assert!(matches!(request.point.as_str(), POINT | OTHER_POINT));
-    let (denied, displaced, generation, delay, event_class) = {
+    let (denied, displaced, internal, generation, delay, event_class) = {
         let mut state = owner.state.lock().unwrap();
         state.reads.push(request.point.clone());
         let repeated = state
@@ -279,6 +282,7 @@ async fn read_event(
         (
             state.denied_event,
             state.displaced_event,
+            state.event_internal_error,
             if state.change_after_first && repeated {
                 1
             } else {
@@ -296,6 +300,12 @@ async fn read_event(
     }
     if denied {
         return Err(unavailable());
+    }
+    if internal {
+        return Err(ErrorData::internal_error(
+            "private synthetic observation failure",
+            None,
+        ));
     }
     let point = if displaced { OTHER_POINT } else { POINT };
     let mut meaning = meaning();
@@ -330,22 +340,25 @@ async fn read_run(
         }
         return Ok(serde_json::from_value(reply).unwrap());
     }
-    let (denied, displaced, record, changed, producer_revision, repeated) = {
+    let (denied, displaced, internal, record, changed, producer_revision, repeated) = {
         let mut state = owner.state.lock().unwrap();
         let record = state.world_records.get(&id).cloned();
         if record.is_none() {
             assert_eq!(id, RUN);
         }
         state.reads.push("run".into());
-        let repeated = state
+        let count = state
             .reads
             .iter()
             .filter(|read| read.as_str() == "run")
-            .count()
-            > 1;
+            .count();
+        let repeated = count > 1;
         (
             state.denied_run,
             state.displaced_run,
+            state
+                .run_internal_error_after
+                .is_some_and(|after| count > after),
             record,
             state.change_world_after_first && repeated,
             state.producer_revision,
@@ -354,6 +367,12 @@ async fn read_run(
     };
     if denied {
         return Err(unavailable());
+    }
+    if internal {
+        return Err(ErrorData::internal_error(
+            "private synthetic run failure",
+            None,
+        ));
     }
     let mut evidence = record.unwrap_or_else(|| serde_json::from_value(run_value()).unwrap());
     if displaced {

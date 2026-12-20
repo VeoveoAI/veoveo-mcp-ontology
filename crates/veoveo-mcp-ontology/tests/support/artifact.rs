@@ -22,9 +22,16 @@ use veoveo_types::{ResourceScheme, ServerSlug};
 
 pub const FIRST: &str = "019a5b30-0000-7000-8000-000000000001";
 pub const SECOND: &str = "019a5b30-0000-7000-8000-000000000002";
+#[derive(Clone, Copy)]
+pub enum Failure {
+    Internal,
+    Unavailable,
+    MissingSize,
+}
 #[derive(Default)]
 pub struct State {
     pub denied: bool,
+    pub failure: Option<Failure>,
     pub displaced: bool,
     pub reads: Vec<String>,
     pub delay: std::time::Duration,
@@ -91,10 +98,10 @@ async fn read(
         requested == FIRST || requested == SECOND,
         "fixture only serves two IDs"
     );
-    let (denied, displaced, delay) = {
+    let (denied, displaced, delay, failure) = {
         let mut state = owner.state.lock().unwrap();
         state.reads.push(requested.clone());
-        (state.denied, state.displaced, state.delay)
+        (state.denied, state.displaced, state.delay, state.failure)
     };
     if !delay.is_zero() {
         tokio::time::sleep(delay).await;
@@ -107,7 +114,23 @@ async fn read(
     } else {
         requested.as_str()
     };
-    Ok(serde_json::from_value(json!({"artifact":{"artifactId":echoed,"name":"private synthetic title","mediaType":"text/plain","size":12,"owner":"user@example.com","labels":[],"releaseState":"private","state":"available","provenance":{"caller":"user@example.com"},"metadata":{"private":"synthetic"},"createdAt":"2026-11-23T00:00:00Z"},"level":"read"})).unwrap())
+    let mut entry = json!({"artifact":{"artifactId":echoed,"name":"private synthetic title","mediaType":"text/plain","size":12,"owner":"user@example.com","labels":[],"releaseState":"private","state":"available","provenance":{"caller":"user@example.com"},"metadata":{"private":"synthetic"},"createdAt":"2026-11-23T00:00:00Z"},"level":"read"});
+    if requested == FIRST {
+        match failure {
+            Some(Failure::Internal) => {
+                return Err(ErrorData::internal_error(
+                    "private synthetic Artifact failure",
+                    None,
+                ));
+            }
+            Some(Failure::Unavailable) => entry["artifact"]["state"] = json!("uploading"),
+            Some(Failure::MissingSize) => {
+                entry["artifact"].as_object_mut().unwrap().remove("size");
+            }
+            None => {}
+        }
+    }
+    Ok(serde_json::from_value(entry).unwrap())
 }
 pub fn serve(mesh: &mut TestMesh) -> Arc<Mutex<State>> {
     let owner = Owner::default();

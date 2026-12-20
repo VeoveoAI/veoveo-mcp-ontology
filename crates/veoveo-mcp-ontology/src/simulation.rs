@@ -1,9 +1,9 @@
 //! Two explicit Sim evidence reads. Verify the native subject binding and
 //! retain a small current proof. The simulation owner decides receipt validity.
-use crate::contract::SimulationEvidence;
+use crate::{contract::SimulationEvidence, lore::PeerFailure};
 use sha2::{Digest as _, Sha384};
 use std::{collections::BTreeSet, time::Duration};
-use veoveo_hub_sdk::client::{CallError, HubClient};
+use veoveo_hub_sdk::client::HubClient;
 use veoveo_mcp_artifact::contract::ArtifactResource;
 use veoveo_mcp_sim::api::evidence::{
     EvidenceLimit, EvidenceResource, HistoryMember, ObservationEvidence, PointCodec,
@@ -44,16 +44,19 @@ impl Citation {
         self,
         caller: HubClient,
         timeout: Duration,
-    ) -> Result<Option<VerifiedSimulation>, CallError> {
+    ) -> Result<Option<VerifiedSimulation>, PeerFailure> {
         match self {
-            Self::Run(request) => Ok(read_run(&caller, request.run, timeout)
-                .await?
-                .map(|(_, proof)| proof)),
+            Self::Run(request) => {
+                let (_, proof) = read_run(&caller, request.run, timeout).await?;
+                Ok(Some(proof))
+            }
             Self::Observation(request) => {
                 let run = request.run;
                 let point = request.point.clone();
                 let evidence = caller.read(request).timeout(timeout).await?;
-                Ok(observation_proof(run, &point, &evidence))
+                observation_proof(run, &point, &evidence)
+                    .map(Some)
+                    .ok_or(PeerFailure::Incomplete)
             }
         }
     }
@@ -63,12 +66,13 @@ pub(crate) async fn read_run(
     caller: &HubClient,
     run: TaskId,
     timeout: Duration,
-) -> Result<Option<(RunEvidence, VerifiedSimulation)>, CallError> {
+) -> Result<(RunEvidence, VerifiedSimulation), PeerFailure> {
     let evidence = caller
         .read(ReadRunEvidence { run })
         .timeout(timeout)
         .await?;
-    Ok(run_proof(run, &evidence).map(|proof| (evidence, proof)))
+    let proof = run_proof(run, &evidence).ok_or(PeerFailure::Incomplete)?;
+    Ok((evidence, proof))
 }
 fn report(member: &HistoryMember, run: TaskId) -> Option<ResourceUri> {
     if member.task != run

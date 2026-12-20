@@ -349,16 +349,33 @@ allowance across publishers and nested citations. Leave time to reopen
 the evidence for the final selection under current access. Do not
 reuse a successful authorization across that boundary.
 
-If a timeout, transport interruption or exhausted allowance prevents
-source verification, mark the bundle view incomplete. Give the same
-notice for a scoped search over that view. Return the independent
-admitted results whose current evidence still agrees. Do not suggest
-that an empty incomplete view establishes absence. Neither the notice
-nor a refusal identifies or counts withheld claims. An ordinary
-object-level refusal alone does not flag a gap. Whole-collection SDK
-search and other operations requiring completeness must decline an
-incomplete selection. A user can open a single domain or an exact
-concept independently of that search.
+Distinguish a definitive refusal of a canonical native read from an
+indeterminate verification failure by its typed response. A missing or
+denied resource, including the owner's invalid-request or invalid-params
+refusal, and an explicit authority refusal omit the dependent claim.
+An Artifact record in an unavailable state has the same meaning.
+An internal error, other unexpected RPC result, unavailable provider
+target, failed credential or contract check, malformed result or positive
+response with inconsistent
+identity or required receipt fields cannot establish absence. Mark the
+selection incomplete without identifying or counting the affected claims.
+Credential acquisition for the existing native Lore routes follows the
+same classification before attempting the file read.
+Treat a timeout, transport interruption, cancelled read or exhausted
+allowance as incomplete as well. Stop starting new checks of that peer
+after a timeout or transport interruption. An isolated indeterminate
+record leaves the remaining budget available for independent objects.
+Cache each result only within its existing read phase. Completion of a
+group preserves any earlier or newly observed incompleteness.
+
+Give the same generic notice for a scoped search over an incomplete
+view. Return the independent admitted results whose current evidence
+still agrees. Do not suggest that an empty incomplete view establishes
+absence. Neither the notice nor a refusal discloses withheld claims.
+An ordinary object-level refusal alone does not flag a gap. Whole-
+collection SDK search and other operations requiring completeness must
+decline an incomplete selection. A user can open a single domain or an
+exact concept independently of that search.
 
 Reading an Artifact record establishes the identity and availability of
 a retained product. That read alone establishes neither the contents of
@@ -408,15 +425,21 @@ history and whether a receipt is valid. A document cannot manufacture
 a native observation by labeling itself as one.
 
 Use the same rules for withdrawal, fresh review and incomplete results
-as for Artifact. Bound each peer's elapsed waits independently inside
-each request phase. A batch of slow simulation reads cannot spend the
-allowance for file records. Deduplicate an exact source in that phase only.
+as for Artifact. A typed Sim response which fails the run or observation
+proof is indeterminate, even if the call succeeded. Its dependent claims
+are withheld and its contents are never projected. A retained-world read
+or recheck also preserves the distinction between refused native evidence
+and evidence which could not be established. Bound each peer's elapsed
+waits independently inside each request phase. A batch of slow simulation
+reads cannot spend the allowance for file records. Deduplicate an exact source in that phase only.
 When a readable parsed document names several direct Sim citations,
 collect only the canonical typed native addresses from that document and
 charge each distinct new visit against the existing closure bound. Open
-up to three of them concurrently using the same caller and native record
-reader. Preserve source order for the document and exact identity for
-every response, including across nested selections. Resolve local paths,
+up to two of them concurrently using the same caller and native record
+reader, matching Sim's two native inspection slots per process. This
+limits each phase's demand while preserving independent concurrency.
+Preserve source order for the document and exact identity for every
+response, including across nested selections. Resolve local paths,
 other concepts and Artifact references through the existing traversal.
 
 The 15-second Sim allowance measures wall time spent waiting on Sim

@@ -379,10 +379,8 @@ pub(crate) async fn read_selected(
     expected: Option<&NativeRevision>,
 ) -> Result<Option<RetainedWorld>, ReadError> {
     tokio::time::timeout(DEADLINE, async {
-        let (evidence, proof) = simulation::read_run(reader.caller(), run, NATIVE_READ_LIMIT)
-            .await
-            .map_err(|_| ReadError::Unavailable)?
-            .ok_or(ReadError::Unavailable)?;
+        let (evidence, proof) =
+            simulation::read_run(reader.caller(), run, NATIVE_READ_LIMIT).await?;
         if expected
             .is_some_and(|revision| revision.as_str() != evidence.report.artifact.to_string())
         {
@@ -401,10 +399,7 @@ pub(crate) async fn read_selected(
         for scope in &record.scopes {
             reopen(reader, &scope.source).await?;
         }
-        let (_, current) = simulation::read_run(reader.caller(), run, NATIVE_READ_LIMIT)
-            .await
-            .map_err(|_| ReadError::Unavailable)?
-            .ok_or(ReadError::Unavailable)?;
+        let (_, current) = simulation::read_run(reader.caller(), run, NATIVE_READ_LIMIT).await?;
         if current.stamp != proof.stamp {
             return Err(ReadError::Changed);
         }

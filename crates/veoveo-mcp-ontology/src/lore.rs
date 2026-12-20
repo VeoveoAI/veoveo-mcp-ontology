@@ -10,6 +10,7 @@ use crate::{
 use futures::{StreamExt as _, stream::FuturesUnordered};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use reqwest::{Client, Response, StatusCode, header::HeaderMap, redirect::Policy};
+use rmcp::model::ErrorCode;
 use serde::Deserialize;
 use sha2::{Digest as _, Sha384};
 use std::{
@@ -19,7 +20,10 @@ use std::{
     time::{Duration, Instant},
 };
 use url::Url;
-use veoveo_hub_sdk::client::{CallError, HubClient};
+use veoveo_hub_sdk::{
+    calls::TokenErrorCode,
+    client::{CallError, HubClient},
+};
 use veoveo_mcp_artifact::contract::{ArtifactId, ArtifactResource, ArtifactState, ReadArtifact};
 use veoveo_types::{ResourceAddress as _, ResourceUri, Sha384Digest};
 
@@ -51,6 +55,48 @@ pub(crate) enum ReadError {
     Proposal,
     #[error("the selected source could not be completely observed")]
     Incomplete,
+}
+
+/// How a canonical native record read failed. Only an authoritative refusal
+/// establishes unavailability. A failed verification establishes no absence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PeerFailure {
+    Unavailable,
+    Incomplete,
+    Interrupted,
+}
+impl From<CallError> for PeerFailure {
+    fn from(error: CallError) -> Self {
+        match error {
+            CallError::Rejected { code, .. }
+                if matches!(
+                    ErrorCode(code),
+                    ErrorCode::INVALID_REQUEST
+                        | ErrorCode::INVALID_PARAMS
+                        | ErrorCode::RESOURCE_NOT_FOUND
+                ) =>
+            {
+                Self::Unavailable
+            }
+            CallError::Refused {
+                error:
+                    TokenErrorCode::InvalidGrant
+                    | TokenErrorCode::UnauthorizedClient
+                    | TokenErrorCode::InvalidScope,
+                ..
+            } => Self::Unavailable,
+            CallError::Timeout(_) | CallError::Transport(_) => Self::Interrupted,
+            _ => Self::Incomplete,
+        }
+    }
+}
+impl From<PeerFailure> for ReadError {
+    fn from(error: PeerFailure) -> Self {
+        match error {
+            PeerFailure::Unavailable => Self::Unavailable,
+            PeerFailure::Incomplete | PeerFailure::Interrupted => Self::Incomplete,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -119,7 +165,8 @@ const ARTIFACT_ALLOWANCE: Duration = Duration::from_secs(8);
 const ARTIFACT_READ_LIMIT: Duration = Duration::from_secs(5);
 const SIM_ALLOWANCE: Duration = Duration::from_secs(15);
 const SIM_READ_LIMIT: Duration = Duration::from_secs(10);
-const SIM_IN_FLIGHT: usize = 3;
+// Bound each operation to the owner's two native inspection slots.
+const SIM_IN_FLIGHT: usize = 2;
 struct PeerChecks<Key, Proof> {
     remaining: Duration,
     read_limit: Duration,
@@ -140,7 +187,7 @@ impl<Key: Ord + Clone, Proof: Clone> PeerChecks<Key, Proof> {
     async fn read<F, Fut>(&mut self, key: Key, fetch: F) -> Option<Proof>
     where
         F: FnOnce(Duration) -> Fut,
-        Fut: Future<Output = Result<Option<Proof>, CallError>>,
+        Fut: Future<Output = Result<Option<Proof>, PeerFailure>>,
     {
         if let Some(record) = self.seen.get(&key) {
             return record.clone();
@@ -150,22 +197,35 @@ impl<Key: Ord + Clone, Proof: Clone> PeerChecks<Key, Proof> {
             self.seen.insert(key, None);
             return None;
         }
-        let timeout = self.remaining.min(self.read_limit);
+        // Reserve the phase allowance before awaiting, as for a group below.
+        // Cancellation cannot refund an uncompleted read.
+        let allowance = std::mem::take(&mut self.remaining);
+        let previously_incomplete = self.incomplete;
+        self.incomplete = true;
+        let timeout = allowance.min(self.read_limit);
         let started = Instant::now();
         let reply = fetch(timeout).await;
         // Charge elapsed time even for a denied or successful object read.
-        self.remaining = self.remaining.saturating_sub(started.elapsed());
-        self.remember(key, reply)
+        self.remaining = allowance.saturating_sub(started.elapsed());
+        self.incomplete = previously_incomplete;
+        self.remember(key, reply).0
     }
 
-    fn remember(&mut self, key: Key, reply: Result<Option<Proof>, CallError>) -> Option<Proof> {
-        if matches!(&reply, Err(CallError::Timeout(_) | CallError::Transport(_))) {
-            self.unavailable = true;
-            self.incomplete = true;
-        }
+    fn remember(
+        &mut self,
+        key: Key,
+        reply: Result<Option<Proof>, PeerFailure>,
+    ) -> (Option<Proof>, bool) {
+        let interrupted = matches!(&reply, Err(PeerFailure::Interrupted));
+        let incomplete = matches!(
+            &reply,
+            Err(PeerFailure::Incomplete | PeerFailure::Interrupted)
+        );
+        self.unavailable |= interrupted;
+        self.incomplete |= incomplete;
         let proof = reply.ok().flatten();
         self.seen.insert(key, proof.clone());
-        proof
+        (proof, incomplete)
     }
 
     /// The phase cache is locked for the entire group. No two groups can
@@ -177,7 +237,7 @@ impl<Key: Ord + Clone, Proof: Clone> PeerChecks<Key, Proof> {
     ) -> BTreeMap<Key, Option<Proof>>
     where
         F: FnMut(Input, Duration) -> Fut,
-        Fut: Future<Output = Result<Option<Proof>, CallError>>,
+        Fut: Future<Output = Result<Option<Proof>, PeerFailure>>,
     {
         let mut keys = BTreeSet::new();
         let mut pending = VecDeque::new();
@@ -191,7 +251,7 @@ impl<Key: Ord + Clone, Proof: Clone> PeerChecks<Key, Proof> {
             // Reserve first. Dropping this future on an enclosing deadline
             // cannot leave the cancelled work's allowance available again.
             let allowance = std::mem::take(&mut self.remaining);
-            let previously_incomplete = self.incomplete;
+            let mut incomplete = self.incomplete;
             self.incomplete = true;
             let deadline = started + allowance;
             let mut running = FuturesUnordered::new();
@@ -209,11 +269,11 @@ impl<Key: Ord + Clone, Proof: Clone> PeerChecks<Key, Proof> {
                     let expires = tokio::time::Instant::from_std(now + timeout);
                     running.push(async move {
                         let reply = if tokio::time::Instant::now() >= expires {
-                            Err(CallError::Timeout(timeout))
+                            Err(PeerFailure::Interrupted)
                         } else {
                             match tokio::time::timeout_at(expires, read).await {
                                 Ok(reply) if tokio::time::Instant::now() < expires => reply,
-                                _ => Err(CallError::Timeout(timeout)),
+                                _ => Err(PeerFailure::Interrupted),
                             }
                         };
                         (key, reply)
@@ -222,12 +282,12 @@ impl<Key: Ord + Clone, Proof: Clone> PeerChecks<Key, Proof> {
                 let Some((key, reply)) = running.next().await else {
                     break;
                 };
-                let _ = self.remember(key, reply);
+                incomplete |= self.remember(key, reply).1;
             }
             // Charge elapsed wall waiting, not the total of overlapping
             // individual read durations. Already finished proofs stay usable.
             self.remaining = allowance.saturating_sub(started.elapsed());
-            self.incomplete = previously_incomplete || self.unavailable || !pending.is_empty();
+            self.incomplete = incomplete || self.unavailable || !pending.is_empty();
             for (key, _) in pending {
                 self.seen.insert(key, None);
             }
@@ -333,15 +393,20 @@ impl Reader {
                     .timeout(timeout)
                     .await?;
                 let record = entry.artifact;
-                if record.artifact_id != id || record.state != ArtifactState::Available {
+                if record.artifact_id != id {
+                    return Err(PeerFailure::Incomplete);
+                }
+                if record.state != ArtifactState::Available {
                     return Ok(None);
                 }
-                Ok(record.size.and_then(|size| {
-                    Some(ArtifactEvidence {
-                        resource: ArtifactResource::Artifact(id).to_uri().ok()?,
-                        media_type: record.media_type.as_str().to_owned(),
-                        bytes: size.bytes(),
-                    })
+                let size = record.size.ok_or(PeerFailure::Incomplete)?;
+                let resource = ArtifactResource::Artifact(id)
+                    .to_uri()
+                    .map_err(|_| PeerFailure::Incomplete)?;
+                Ok(Some(ArtifactEvidence {
+                    resource,
+                    media_type: record.media_type.as_str().to_owned(),
+                    bytes: size.bytes(),
                 }))
             })
             .await
@@ -364,11 +429,7 @@ impl Reader {
     }
 
     async fn get(&self, url: Url) -> Result<Response, ReadError> {
-        let bearer = self
-            .caller
-            .hub_bearer()
-            .await
-            .map_err(|_| ReadError::Unavailable)?;
+        let bearer = self.caller.hub_bearer().await.map_err(PeerFailure::from)?;
         let response = self
             .hub
             .http
@@ -707,6 +768,162 @@ async fn checked_file(response: Response, logical: SourceIdentity) -> Result<Fil
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn canonical_native_read_distinguishes_refusal_from_incomplete_verification() {
+        use veoveo_hub_sdk::calls::CallContractError;
+
+        for code in [
+            ErrorCode::INVALID_REQUEST,
+            ErrorCode::INVALID_PARAMS,
+            ErrorCode::RESOURCE_NOT_FOUND,
+        ] {
+            assert_eq!(
+                PeerFailure::from(CallError::Rejected {
+                    code: code.0,
+                    message: "fixture refusal".into(),
+                }),
+                PeerFailure::Unavailable
+            );
+        }
+        for error in [
+            TokenErrorCode::InvalidGrant,
+            TokenErrorCode::UnauthorizedClient,
+            TokenErrorCode::InvalidScope,
+        ] {
+            assert_eq!(
+                PeerFailure::from(CallError::Refused {
+                    error,
+                    description: None,
+                }),
+                PeerFailure::Unavailable
+            );
+        }
+        for error in [
+            CallError::Rejected {
+                code: ErrorCode::INTERNAL_ERROR.0,
+                message: "fixture internal failure".into(),
+            },
+            CallError::Rejected {
+                code: ErrorCode::METHOD_NOT_FOUND.0,
+                message: "fixture protocol failure".into(),
+            },
+            CallError::Refused {
+                error: TokenErrorCode::ServerError,
+                description: None,
+            },
+            CallError::Refused {
+                error: TokenErrorCode::InvalidTarget,
+                description: None,
+            },
+            CallError::Refused {
+                error: TokenErrorCode::InvalidAuthorizationDetails,
+                description: None,
+            },
+            CallError::Decode(serde_json::from_str::<serde_json::Value>("{").unwrap_err()),
+            CallError::Content {
+                uri: "fixture".into(),
+                reason: "missing content".into(),
+            },
+            CallError::Contract(CallContractError::Address("fixture".into())),
+        ] {
+            assert_eq!(PeerFailure::from(error), PeerFailure::Incomplete);
+        }
+        for error in [
+            CallError::Timeout(Duration::from_secs(1)),
+            CallError::Transport("fixture outage".into()),
+        ] {
+            assert_eq!(PeerFailure::from(error), PeerFailure::Interrupted);
+        }
+    }
+
+    #[tokio::test]
+    async fn incomplete_record_does_not_interrupt_other_reads_or_disappear_at_group_completion() {
+        let mut peer = PeerChecks::new(Duration::from_secs(1), Duration::from_secs(1));
+        let mut fetched = Vec::new();
+        let proofs = peer
+            .read_sim_group((0..4).map(|key| (key, key)).collect(), |key, _| {
+                fetched.push(key);
+                async move {
+                    match key {
+                        0 => Err(CallError::Rejected {
+                            code: ErrorCode::INTERNAL_ERROR.0,
+                            message: "fixture internal failure".into(),
+                        }
+                        .into()),
+                        1 => Err(PeerFailure::Unavailable),
+                        2 => Err(PeerFailure::Incomplete),
+                        _ => Ok(Some(key)),
+                    }
+                }
+            })
+            .await;
+        assert_eq!(
+            proofs,
+            BTreeMap::from([(0, None), (1, None), (2, None), (3, Some(3))])
+        );
+        assert_eq!(fetched, [0, 1, 2, 3]);
+        assert!(peer.incomplete && !peer.unavailable);
+        let later = peer
+            .read_sim_group(vec![(0, 0), (2, 2), (4, 4)], |key, _| {
+                assert_eq!(
+                    key, 4,
+                    "a phase cannot reuse an unverified read or retry a refusal"
+                );
+                async move { Ok(Some(key)) }
+            })
+            .await;
+        assert_eq!(later, BTreeMap::from([(0, None), (2, None), (4, Some(4))]));
+        assert!(peer.incomplete && !peer.unavailable);
+
+        let mut fresh = PeerChecks::new(Duration::from_secs(1), Duration::from_secs(1));
+        assert_eq!(
+            fresh
+                .read_sim_group(vec![(0, 0), (2, 2)], |key, _| async move { Ok(Some(key)) })
+                .await,
+            BTreeMap::from([(0, Some(0)), (2, Some(2))])
+        );
+        assert!(!fresh.incomplete);
+
+        // The same classification applies to serial Artifact reads.
+        let mut serial = PeerChecks::new(Duration::from_secs(1), Duration::from_secs(1));
+        assert_eq!(
+            serial
+                .read(0, |_| async { Err(PeerFailure::Incomplete) })
+                .await,
+            None
+        );
+        assert_eq!(serial.read(1, |_| async { Ok(Some(1)) }).await, Some(1));
+        assert!(serial.incomplete && !serial.unavailable);
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_serial_read_does_not_refund_the_phase() {
+        let mut peer = PeerChecks::<u32, u32>::new(Duration::from_secs(5), Duration::from_secs(5));
+        let entered = tokio::sync::Notify::new();
+        {
+            let read = peer.read(0, |_| async {
+                entered.notify_one();
+                std::future::pending().await
+            });
+            tokio::pin!(read);
+            tokio::select! {
+                () = entered.notified() => {}
+                _ = &mut read => panic!("cancelled fixture read returned"),
+            }
+        }
+        assert!(peer.incomplete && peer.remaining.is_zero());
+        assert_eq!(
+            peer.read(
+                1,
+                |_| -> std::future::Ready<Result<Option<u32>, PeerFailure>> {
+                    panic!("the cancelled phase has no allowance")
+                }
+            )
+            .await,
+            None
+        );
+    }
+
     #[tokio::test]
     async fn sim_group_refills_while_first_read_is_held_and_deduplicates() {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -745,7 +962,7 @@ mod tests {
                 let cached = peer
                     .read_sim_group(
                         vec![(0, 0)],
-                        |_, _| -> std::future::Ready<Result<Option<usize>, CallError>> {
+                        |_, _| -> std::future::Ready<Result<Option<usize>, PeerFailure>> {
                             panic!("the phase must reuse its exact observed key")
                         },
                     )
@@ -758,20 +975,21 @@ mod tests {
 
         tokio::time::timeout(Duration::from_secs(3), async {
             let mut first = BTreeSet::new();
-            for _ in 0..3 {
+            for _ in 0..2 {
                 first.insert(entered.recv().await.unwrap());
             }
-            assert_eq!(first, BTreeSet::from([0, 1, 2]));
+            assert_eq!(first, BTreeSet::from([0, 1]));
             assert!(
                 entered.try_recv().is_err(),
-                "only three calls may be in flight"
+                "only two calls may be in flight"
             );
-            // Two slots refill before the held first read is allowed to finish.
+            // The second slot can refill repeatedly while the first is held.
             gates[1].add_permits(1);
+            assert_eq!(entered.recv().await.unwrap(), 2);
+            assert!(entered.try_recv().is_err());
             gates[2].add_permits(1);
-            let next =
-                BTreeSet::from([entered.recv().await.unwrap(), entered.recv().await.unwrap()]);
-            assert_eq!(next, BTreeSet::from([3, 4]));
+            assert_eq!(entered.recv().await.unwrap(), 3);
+            assert_eq!(entered.recv().await.unwrap(), 4);
             assert_eq!(peak.load(Ordering::SeqCst), SIM_IN_FLIGHT);
             assert!(!reads.is_finished());
             gates[0].add_permits(1);
@@ -801,7 +1019,8 @@ mod tests {
                     1 => Err(CallError::Rejected {
                         code: -32602,
                         message: "fixture object denied".into(),
-                    }),
+                    }
+                    .into()),
                     _ => std::future::pending().await,
                 }
             })
@@ -812,7 +1031,7 @@ mod tests {
         let cached = peer
             .read_sim_group(
                 vec![(0, 0), (3, 3)],
-                |_, _| -> std::future::Ready<Result<Option<i32>, CallError>> {
+                |_, _| -> std::future::Ready<Result<Option<i32>, PeerFailure>> {
                     panic!("the exhausted phase cannot start another read")
                 },
             )
@@ -828,7 +1047,8 @@ mod tests {
                     Err(CallError::Rejected {
                         code: -32602,
                         message: "fixture denial".into(),
-                    })
+                    }
+                    .into())
                 } else {
                     Ok(Some(key))
                 }
@@ -848,10 +1068,10 @@ mod tests {
                 async move {
                     match key {
                         0 => {
-                            failed.add_permits(2);
-                            Err(CallError::Transport("fixture interruption".into()))
+                            failed.add_permits(1);
+                            Err(CallError::Transport("fixture interruption".into()).into())
                         }
-                        1 | 2 => {
+                        1 => {
                             failed.acquire().await.unwrap().forget();
                             Ok(Some(key))
                         }
@@ -862,7 +1082,7 @@ mod tests {
             .await;
         assert_eq!(
             output,
-            BTreeMap::from([(0, None), (1, Some(1)), (2, Some(2)), (3, None), (4, None)])
+            BTreeMap::from([(0, None), (1, Some(1)), (2, None), (3, None), (4, None)])
         );
         assert!(peer.unavailable && peer.incomplete);
     }
@@ -887,7 +1107,7 @@ mod tests {
         let result = peer
             .read_sim_group(
                 vec![(1, 1), (2, 2)],
-                |_, _| -> std::future::Ready<Result<Option<u32>, CallError>> {
+                |_, _| -> std::future::Ready<Result<Option<u32>, PeerFailure>> {
                     panic!("the cancelled phase has no unspent allowance")
                 },
             )
