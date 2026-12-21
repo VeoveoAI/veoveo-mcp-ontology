@@ -1387,6 +1387,10 @@ async fn native_sim_citations_bind_event_identity_and_current_task_access() {
         let fixture = SimulationFixture::start(true).await;
         let mesh = &fixture.mesh;
         let owner = &fixture.owner;
+        // A client expanding the advertised template must preserve the point's literal colon.
+        let listed = mesh.request("sim", "resources/templates/list", json!({})).await;
+        let templates = listed["result"]["resourceTemplates"].as_array().unwrap();
+        assert!(templates.iter().any(|row| row["uriTemplate"] == "sim://runs/{run}/events/{+point}"), "{templates:?}");
         let bundle = simulation_bundle(&fixture).await;
         for path in ["measured.md", "measured-child.md", "measurement-only.md", "run-only.md", "feedback-event.md", "feedback-both.md", "feedback-run.md", "feedback-artifact.md", "artifact.md"] {
             assert!(has(&bundle,path), "{path}");
@@ -1477,6 +1481,14 @@ async fn native_sim_citations_bind_event_identity_and_current_task_access() {
         let preview = mesh.call("ontology","prepare_concept",proposal.clone()).await;
         assert!(!denied(&preview),"{preview}");
         assert_eq!(preview["result"]["structuredContent"]["sources"][0]["simulation"],expected_event);
+        for address in [
+            simulation::EVENT.replace(simulation::POINT, &simulation::POINT.replace(':', "%3A")),
+            simulation::EVENT.replacen("sim://runs/", "sim://descriptions/runs/", 1),
+        ] {
+            let mut invalid = proposal.clone();
+            invalid["sources"][0]["resource"] = json!(address);
+            assert!(denied(&mesh.call("ontology", "prepare_concept", invalid).await), "{address}");
+        }
         let comparison = json!({"base":selection(),"proposedRevision":next_revision(),"path":"measured.md"});
         let compared = mesh.call("ontology","compare_concept",comparison.clone()).await;
         assert_eq!(compared["result"]["structuredContent"]["after"]["sources"][0]["simulation"],expected_event);

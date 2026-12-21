@@ -404,7 +404,10 @@ A finding about a particular execution can depend on more than access to
 a report file. Cite the record the finding needs in OKF `sources`.
 For a measured event, use
 [Sim's native observation](https://github.com/VeoveoAI/veoveo-mcp-sim/blob/main/crates/veoveo-mcp-sim/DESIGN.md#inspecting-the-evidence)
-at `sim://runs/{origin}/events/{point}`. For membership in a selected
+at `sim://runs/{run}/events/{+point}`. The run is the originating Task.
+Keep the exact URI from Sim. Reserved expansion preserves the literal
+colon in the native point. Reject alternate encodings and description
+addresses as citations. For membership in a selected
 history or a claim about the experiment's inputs, cite the execution's
 `sim://runs/{run}/evidence`. To claim that an inherited measurement
 appears in a particular child, cite both. Cite a specific report as an

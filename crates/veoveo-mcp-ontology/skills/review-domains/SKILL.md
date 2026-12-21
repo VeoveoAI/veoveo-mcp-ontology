@@ -25,8 +25,10 @@ come from Lore. A readable Artifact source establishes the identity, media
 type, size and availability of that product under current grants. Verify a
 measurement with its owning runtime and independent evidence contract.
 For Sim, follow the actual admitted native observation record at
-`sim://runs/{origin}/events/{point}`. Cite this exact URI for the observed
-event and its qualified class. Cite `sim://runs/{run}/evidence` for a claim
+`sim://runs/{run}/events/{+point}`. The run is the originating Task.
+Cite the exact record URI with the point's literal colon for the event
+and its qualified class. Use the paired description to explore links.
+Cite `sim://runs/{run}/evidence` for a claim
 about a particular history or its inputs. To claim that an inherited event
 appears in a child history, cite both. Include a report Artifact as a source
 if its content also supports the interpretation. Use the exact returned
