@@ -193,3 +193,32 @@ async fn content_mcp_rechecks_selection_and_native_access_for_each_skill_read() 
         listed["result"]["skills"]
     );
 }
+
+#[test]
+fn factory_starter_has_one_valid_definition_and_one_scoped_skill() {
+    use crate::contract::RelativePath;
+    use veoveo_hub_sdk::skills::{ScopedSkill, SkillPackageId};
+    let starter = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content");
+    assert_eq!(
+        directories(&starter).unwrap(),
+        [Root("knowledge"), Root("skills")]
+    );
+    let record = crate::okf::decode(
+        &RelativePath::parse("delivery.md").unwrap(),
+        &std::fs::read(starter.join("knowledge/delivery.md")).unwrap(),
+        chrono::Utc::now(),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(record.title, "Delivery");
+    assert_eq!(record.status, "stable");
+    ScopedSkill::from_files(
+        SkillPackageId::parse("example").unwrap(),
+        "inspect-delivery",
+        [(
+            "SKILL.md".to_owned(),
+            std::fs::read(starter.join("skills/inspect-delivery/SKILL.md")).unwrap(),
+        )],
+    )
+    .unwrap();
+}

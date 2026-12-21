@@ -27,3 +27,11 @@ registration. Validate skill manifests and file identities at read time.
 Bound a request to 30 seconds, 512 directory entries and 16 MiB of files.
 The native reader bounds individual files to 256 KiB. A changed binding,
 invalid package or revoked grant cannot return a partial package.
+
+## Factory starter
+
+The [starter](../../../../examples/content) pins the runtime to one Git
+revision and installs it under the Factory checkout. The read-only Hub policy
+applies to programs in that checkout. The registration key lives in the
+deployment's persistent state. Each publisher chooses a unique MCP slug in its
+launch declaration. Hub's ordinary deployment selection controls activation.
