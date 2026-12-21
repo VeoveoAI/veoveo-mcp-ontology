@@ -112,14 +112,14 @@ pub(super) async fn domains_resource(
 }
 
 async fn confirm(reader: &Reader, pins: &[ActiveSource], all: bool) -> Result<(), ReadError> {
-    let listing = reader.domains().await?;
+    let listing = reader.catalog(all).await?;
     if all && listing.len() != pins.len() {
         return Err(ReadError::Changed);
     }
     for row in pins {
         let current = listing
             .iter()
-            .find(|entry| entry.id == row.id)
+            .find(|entry| entry.id == row.id && entry.root == row.root)
             .ok_or(ReadError::Changed)?;
         if current != row {
             return Err(ReadError::Changed);
@@ -130,12 +130,13 @@ async fn confirm(reader: &Reader, pins: &[ActiveSource], all: bool) -> Result<()
 async fn read_current(
     reader: &Reader,
     repository: &RepositoryId,
+    root: &BundleRoot,
 ) -> Result<ActiveSource, ReadError> {
     let row = reader
         .domains()
         .await?
         .into_iter()
-        .find(|row| &row.id == repository)
+        .find(|row| &row.id == repository && &row.root == root)
         .ok_or(ReadError::Unavailable)?;
     Ok(row)
 }
@@ -145,7 +146,7 @@ pub(super) async fn domain(
     context: Context,
 ) -> Result<CurrentDomain, McpError> {
     let reader = server.reader(&context)?;
-    let pin = read_current(&reader, &read.repository)
+    let pin = read_current(&reader, &read.repository, &read.root)
         .await
         .map_err(error)?;
     let bundle = Bundle::load(&reader, pin.selection())
@@ -402,10 +403,8 @@ async fn resolve_read(
         return Ok(ConceptResolution::Missing);
     };
     let mut matches = Vec::new();
-    let root = selection
-        .root
-        .unwrap_or_else(|| BundleRoot::parse("knowledge").expect("default bundle root"));
     if let Some(revision) = &query.revision {
+        let root = selection.root.ok_or(ReadError::Invalid)?;
         let repository = selection.repository.ok_or(ReadError::Invalid)?;
         let revision = Revision::parse(revision.as_str()).map_err(|_| ReadError::Invalid)?;
         match Bundle::resolve(
@@ -427,12 +426,9 @@ async fn resolve_read(
             Err(error) => return Err(error),
         }
     } else {
-        if root.as_str() != "knowledge" {
-            return Ok(ConceptResolution::Missing);
-        }
-        let all = selection.repository.is_none();
+        let all = selection.repository.is_none() && selection.root.is_none();
         let domains = reader
-            .domains()
+            .catalog(true)
             .await?
             .into_iter()
             .filter(|row| {
@@ -440,6 +436,7 @@ async fn resolve_read(
                     .repository
                     .as_ref()
                     .is_none_or(|repo| repo == &row.id)
+                    && selection.root.as_ref().is_none_or(|root| root == &row.root)
             })
             .collect::<Vec<_>>();
         if domains.len() > MAX_GLOBAL_DOMAINS {
@@ -493,7 +490,7 @@ async fn global_search(
     if !wants_concepts(query) {
         return Ok(vec![]);
     }
-    let domains = reader.domains().await.map_err(|_| search_error())?;
+    let domains = reader.catalog(true).await.map_err(|_| search_error())?;
     if domains.len() > MAX_GLOBAL_DOMAINS {
         return Err(search_error());
     }
@@ -566,7 +563,7 @@ async fn scoped_search(
         });
     }
     let pin = if read.current {
-        let pin = read_current(reader, &read.selection.repository)
+        let pin = read_current(reader, &read.selection.repository, &read.selection.root)
             .await
             .map_err(error)?;
         if pin.selection() != read.selection {

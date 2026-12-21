@@ -80,13 +80,12 @@ pub(crate) fn scope_iri(
 pub(crate) fn domain(origin: &Url, row: &ActiveSource) -> Result<Domain, ReadError> {
     Ok(Domain {
         domain: domain_iri(origin, &row.id)?,
-        scope: scope_iri(
-            origin,
-            &row.id,
-            &BundleRoot::parse("knowledge").expect("current bundle root"),
-        )?,
+        scope: scope_iri(origin, &row.id, &row.root)?,
         label: row.name.clone(),
-        owner: address(OntologyResource::Domain(row.id.clone()))?,
+        owner: address(OntologyResource::Domain {
+            repository: row.id.clone(),
+            root: row.root.clone(),
+        })?,
     })
 }
 pub(crate) fn concept(

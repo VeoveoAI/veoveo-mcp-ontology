@@ -11,7 +11,7 @@ mod world;
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{Path, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
     routing::get,
@@ -54,6 +54,7 @@ struct NativeState {
     denied_source_path: Option<&'static str>,
     withdraw_world_contributor_after_read: bool,
     active: bool,
+    extra_domain: bool,
     root_granted: bool,
     contributor_granted: bool,
     wrong_contributor_bytes: bool,
@@ -73,6 +74,7 @@ impl Default for NativeState {
             denied_source_path: None,
             withdraw_world_contributor_after_read: false,
             active: true,
+            extra_domain: false,
             root_granted: true,
             contributor_granted: true,
             wrong_contributor_bytes: false,
@@ -86,30 +88,31 @@ impl Default for NativeState {
     }
 }
 type Shared = Arc<Mutex<NativeState>>;
-fn row(id: &str, label: &str, moved: bool) -> Value {
+fn row(id: &str, root: &str, moved: bool) -> rmcp::model::Resource {
     let (server, deployment) = if id == P {
         ("fleet", "019a5b30-0000-7000-8000-000000000001")
     } else {
         ("editorial", "019a5b30-0000-7000-8000-000000000002")
     };
     let applied = if moved { next_revision() } else { revision() };
-    json!({"id":id,"name":label,"server":server,"deployment":deployment,
-           "branch":"published","revision":applied,"roots":["knowledge"]})
+    serde_json::from_value(json!({"uri":format!("{server}://okf/{root}"),"name":root,"_meta":{
+        "ai.veoveo/ontology":{"revision":1,"profile":"okf","root":root},
+        "ai.veoveo/source":{"repository":id,"server":server,"deployment":deployment,"branch":"published","revision":applied}
+    }})).unwrap()
 }
-async fn domains(
-    State(state): State<Shared>,
-    Query(query): Query<BTreeMap<String, String>>,
-) -> Response {
-    assert!(
-        query.is_empty(),
-        "no repository filters or activation overrides"
-    );
-    let state = state.lock().unwrap();
-    let mut entries = vec![row(Q, "Independent definitions", false)];
-    if state.active && state.root_granted {
-        entries.push(row(P, "Publisher definitions", state.moved));
-    }
-    Json(json!({"sources":entries})).into_response()
+fn domains(mesh: &mut TestMesh, native: &Shared) {
+    let native = native.clone();
+    mesh.resource_catalog(move |_| {
+        let state = native.lock().unwrap();
+        let mut entries = vec![row(Q, ROOT, false)];
+        if state.active && state.root_granted {
+            entries.push(row(P, ROOT, state.moved));
+            if state.extra_domain {
+                entries.push(row(P, "warehouse/definitions", state.moved));
+            }
+        }
+        entries
+    });
 }
 async fn branches(State(state): State<Shared>, Path(repository): Path<String>) -> Response {
     let state = state.lock().unwrap();
@@ -532,7 +535,8 @@ async fn typed_discovery_review_relations_search_and_revocation_use_native_exact
         let mut mesh=TestMesh::bind().await;
         let texts=embedding::serve(&mut mesh);
         let artifact=artifact::serve(&mut mesh);
-        mesh.hub_route(Router::new().route("/lore/active-sources",get(domains))
+        domains(&mut mesh,&native);
+        mesh.hub_route(Router::new()
             .route("/lore/repositories/{repository}/branches",get(branches))
             .route("/lore/repositories/{repository}/files/{selector}/{*path}",get(file))
             .with_state(native.clone()));
@@ -563,7 +567,17 @@ async fn typed_discovery_review_relations_search_and_revocation_use_native_exact
         assert_eq!(domain_page["items"].as_array().unwrap().len(),2);
         assert!(texts.lock().unwrap().is_empty());
         assert!(native.lock().unwrap().reads.is_empty(),"discovery reads no files");
-        let current_uri=format!("ontology://domains/{P}");
+        native.lock().unwrap().extra_domain=true;
+        let multiple=contents(&read(&mesh,domains_uri).await,domains_uri);
+        let owners=multiple["items"].as_array().unwrap().iter()
+            .filter(|item|item["owner"].as_str().unwrap().contains(P)).collect::<Vec<_>>();
+        assert_eq!(owners.len(),2);
+        assert_ne!(owners[0]["scope"],owners[1]["scope"]);
+        assert_ne!(owners[0]["owner"],owners[1]["owner"]);
+        assert_eq!(owners[0]["domain"],owners[1]["domain"]);
+        assert!(native.lock().unwrap().reads.is_empty());
+        native.lock().unwrap().extra_domain=false;
+        let current_uri=format!("ontology://domains/{P}/a25vd2xlZGdl");
         let current=contents(&read(&mesh,&current_uri).await,&current_uri);
         assert_eq!(current["activeBranch"],"published");
         let current=&current["bundle"];
@@ -781,14 +795,15 @@ async fn native_wait_allowance_preserves_browse_and_refuses_incomplete_global_ra
         let native:Shared=Arc::default();let mut mesh=TestMesh::bind().await;
         let texts=embedding::serve(&mut mesh);let owner=artifact::serve(&mut mesh);
         owner.lock().unwrap().delay=Duration::from_millis(4500);
-        mesh.hub_route(Router::new().route("/lore/active-sources",get(domains))
+        domains(&mut mesh,&native);
+        mesh.hub_route(Router::new()
             .route("/lore/repositories/{repository}/branches",get(branches))
             .route("/lore/repositories/{repository}/files/{selector}/{*path}",get(file)).with_state(native));
         let calls=mesh.register(AUTHORIZATION.clone());
         let domain=OntologyMcp::new(Hub::new(mesh.base()).unwrap()).unwrap();
         mesh.serve(testing::for_domain::<OntologyMcp>().calls(calls).handler(move||Hosted::new(domain.clone())).build());
         let mesh=mesh.granting([OntologyPermission::ConceptsRead.name(),PermissionName::parse("embedding.embeddings.create").unwrap(),veoveo_mcp_artifact::contract::ArtifactPermission::ArtifactsRead.name()]).start();
-        let clock=std::time::Instant::now();let uri=format!("ontology://domains/{P}");
+        let clock=std::time::Instant::now();let uri=format!("ontology://domains/{P}/a25vd2xlZGdl");
         let opened=contents(&read(&mesh,&uri).await,&uri);let bundle=&opened["bundle"];
         println!("artifact allowance browse elapsedMs={}",clock.elapsed().as_millis());
         assert!(has(bundle,"term.md"));assert!(has(bundle,"artifact.md"));assert!(!has(bundle,"independent-artifact.md"));assert_eq!(bundle["incomplete"],true);
@@ -818,9 +833,9 @@ async fn no_artifact_delegation_does_not_withhold_independent_definitions() {
     let mut mesh = TestMesh::bind().await;
     let _texts = embedding::serve(&mut mesh);
     let owner = artifact::serve(&mut mesh);
+    domains(&mut mesh, &native);
     mesh.hub_route(
         Router::new()
-            .route("/lore/active-sources", get(domains))
             .route("/lore/repositories/{repository}/branches", get(branches))
             .route(
                 "/lore/repositories/{repository}/files/{selector}/{*path}",
@@ -839,16 +854,15 @@ async fn no_artifact_delegation_does_not_withhold_independent_definitions() {
     let mesh = mesh
         .granting([OntologyPermission::ConceptsRead.name()])
         .start();
-    let uri = format!("ontology://domains/{P}");
+    let uri = format!("ontology://domains/{P}/a25vd2xlZGdl");
     let result = contents(&read(&mesh, &uri).await, &uri);
     let bundle = &result["bundle"];
     assert!(has(bundle, "term.md"));
     assert!(!has(bundle, "artifact.md"));
     assert!(!has(bundle, "artifact-child.md"));
-    // The SDK test mesh reports this provider-level unsuccessful call as
-    // CallError::Transport. An incomplete view carries no per-object denial or
-    // inferred source count. The caller's independent local definitions stay.
-    assert_eq!(bundle["incomplete"], true);
+    // Discovery succeeds independently of the record grant. An authoritative
+    // denial omits the private claim. It does not indicate a transport outage.
+    assert!(bundle.get("incomplete").is_none());
     assert!(!has(bundle, "independent-artifact.md"));
     let artifact_uri = format!(
         "ontology://concepts/{P}/{}/a25vd2xlZGdl/artifact.md",
@@ -880,9 +894,9 @@ impl SimulationFixture {
         let (texts, pause) = embedding::serve_controlled(&mut mesh);
         let artifact = artifact::serve(&mut mesh);
         let owner = simulation::serve(&mut mesh);
+        domains(&mut mesh, &native);
         mesh.hub_route(
             Router::new()
-                .route("/lore/active-sources", get(domains))
                 .route("/lore/repositories/{repository}/branches", get(branches))
                 .route(
                     "/lore/repositories/{repository}/files/{selector}/{*path}",
@@ -927,7 +941,7 @@ fn concept_uri(path: &str) -> String {
     format!("ontology://concepts/{P}/{}/a25vd2xlZGdl/{path}", revision())
 }
 async fn simulation_bundle(fixture: &SimulationFixture) -> Value {
-    let uri = format!("ontology://domains/{P}");
+    let uri = format!("ontology://domains/{P}/a25vd2xlZGdl");
     contents(&read(&fixture.mesh, &uri).await, &uri)["bundle"].clone()
 }
 

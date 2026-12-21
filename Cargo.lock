@@ -3507,7 +3507,7 @@ dependencies = [
 [[package]]
 name = "veoveo-hub-sdk"
 version = "0.1.0"
-source = "git+https://github.com/VeoveoAI/veoveo-hub-sdk?rev=ce8f8273772eaa6e5ca386065d6e68afb207952e#ce8f8273772eaa6e5ca386065d6e68afb207952e"
+source = "git+https://github.com/VeoveoAI/veoveo-hub-sdk?rev=71dca3ed32e3e5e6631ceabc772e2dd49ba3f953#71dca3ed32e3e5e6631ceabc772e2dd49ba3f953"
 dependencies = [
  "anyhow",
  "axum",
@@ -3560,7 +3560,7 @@ dependencies = [
 [[package]]
 name = "veoveo-hub-sdk-macros"
 version = "0.1.0"
-source = "git+https://github.com/VeoveoAI/veoveo-hub-sdk?rev=ce8f8273772eaa6e5ca386065d6e68afb207952e#ce8f8273772eaa6e5ca386065d6e68afb207952e"
+source = "git+https://github.com/VeoveoAI/veoveo-hub-sdk?rev=71dca3ed32e3e5e6631ceabc772e2dd49ba3f953#71dca3ed32e3e5e6631ceabc772e2dd49ba3f953"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3600,7 +3600,7 @@ dependencies = [
 [[package]]
 name = "veoveo-mcp-artifact"
 version = "0.1.0"
-source = "git+https://github.com/VeoveoAI/veoveo-mcp-artifact?rev=4ae8577b28883374ed1ca5b600e9f69af217cbc6#4ae8577b28883374ed1ca5b600e9f69af217cbc6"
+source = "git+https://github.com/VeoveoAI/veoveo-mcp-artifact?rev=c759f66000b745270c6a8dd76f3a61b886baedde#c759f66000b745270c6a8dd76f3a61b886baedde"
 dependencies = [
  "chrono",
  "schemars",
@@ -3617,7 +3617,7 @@ dependencies = [
 [[package]]
 name = "veoveo-mcp-embedding"
 version = "0.1.0"
-source = "git+https://github.com/VeoveoAI/veoveo-mcp-embedding?rev=65d0b4e3fba32153592d31fd5b45be733641588e#65d0b4e3fba32153592d31fd5b45be733641588e"
+source = "git+https://github.com/VeoveoAI/veoveo-mcp-embedding?rev=dc5782b563e97274587394f89abc739a5cd0d300#dc5782b563e97274587394f89abc739a5cd0d300"
 dependencies = [
  "schemars",
  "serde",
@@ -3668,7 +3668,7 @@ dependencies = [
 [[package]]
 name = "veoveo-mcp-sim"
 version = "0.1.0"
-source = "git+https://github.com/VeoveoAI/veoveo-mcp-sim?rev=c6556e7e3178f95f26745f26123f5e470501192e#c6556e7e3178f95f26745f26123f5e470501192e"
+source = "git+https://github.com/VeoveoAI/veoveo-mcp-sim?rev=9c6f6d371c4e54a0fd563e486bce3cea37d574cc#9c6f6d371c4e54a0fd563e486bce3cea37d574cc"
 dependencies = [
  "hex",
  "schemars",

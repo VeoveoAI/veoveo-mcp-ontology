@@ -26,8 +26,13 @@ pub enum OntologyResource {
     Contract,
     #[resource(template = "ontology://domains")]
     Domains,
-    #[resource(template = "ontology://domains/{repository}")]
-    Domain(#[resource(variable="repository",codec=Field)] RepositoryId),
+    #[resource(template = "ontology://domains/{repository}/{root_key}")]
+    Domain {
+        #[resource(codec=Field)]
+        repository: RepositoryId,
+        #[resource(variable="root_key",codec=Root)]
+        root: BundleRoot,
+    },
     #[resource(template = "ontology://domains/{repository}/revisions/{revision}/{root_key}")]
     Bundle {
         #[resource(codec=Field)]

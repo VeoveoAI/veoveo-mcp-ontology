@@ -41,17 +41,13 @@ or a measured event or run from Sim, use the corresponding typed client
 and declare only the
 delegated operation the server uses. Hub owns activation through the selected MCP composition.
 
-A publisher without its own server code can use the [content MCP](src/content/DESIGN.md)
-as a separate Factory deployment with its own slug and registration.
-
 ## Finding a domain
 
-Obtain [selected Factory sources](https://github.com/VeoveoAI/veoveo-hub/blob/main/crates/veoveo-hub/DESIGN.md#selected-factory-sources)
-as the caller. Each binding supplies a serving revision, its branch, the publisher
-repository and the serving provider. Use the repository as the domain identity and
-`knowledge/` as its root. Refuse ambiguous bindings instead of choosing by order.
-Read every file at the exact served revision. Check the binding again before returning
-a current result. Branch movement without a new serving revision cannot publish a change.
+Discover OKF definitions in authorized MCP resources. Require Hub's serving
+provenance for each authored root. A domain is addressed by repository and root.
+Preserve multiple independent roots. Refuse ambiguous bindings, read files at
+the exact serving revision and recheck the binding before returning a current
+result. No branch lookup or repository layout selects a domain.
 
 An explicit repository, revision and root opens an authorized historical or proposed
 bundle for review. It cannot enter current discovery, search or the active composition.
@@ -158,7 +154,7 @@ authority, immutable repository identity and escaped path components.
 Keep a concept's term stable across revisions of that path. Select
 an exact version by revision. The versioned `ontology` resource URI
 is the address to read. A current domain is
-`ontology://domains/{repository}`. The record and its paired description
+`ontology://domains/{repository}/{root_key}`. The record and its paired description
 are `ontology://concepts/{repository}/{revision}/{root_key}/{+path}`
 and `ontology://descriptions/concepts/{repository}/{revision}/{root_key}/{+path}`.
 The root key is the canonical unpadded RFC 4648 base64url of the exact

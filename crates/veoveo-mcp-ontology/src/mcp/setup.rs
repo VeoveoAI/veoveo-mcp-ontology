@@ -103,7 +103,7 @@ mod tests {
         }
         for template in [
             "ontology://domains{?limit,cursor}",
-            "ontology://domains/{repository}",
+            "ontology://domains/{repository}/{root_key}",
             "ontology://domains/{repository}/revisions/{revision}/{root_key}",
             "ontology://concepts/{repository}/{revision}/{root_key}/{+path}",
             "ontology://descriptions/concepts/{repository}/{revision}/{root_key}/{+path}",

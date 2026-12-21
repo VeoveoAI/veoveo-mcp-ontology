@@ -1,7 +1,7 @@
 //! Shared ontology discovery, scoped search and native resource calls.
 use super::{
-    BundleSelection, BundleView, ConceptComparison, ConceptRecord, CurrentDomain, OntologyResource,
-    PreparedConcept, RelativePath, RepositoryId, Revision, SourceReceipt,
+    BundleRoot, BundleSelection, BundleView, ConceptComparison, ConceptRecord, CurrentDomain,
+    OntologyResource, PreparedConcept, RelativePath, RepositoryId, Revision, SourceReceipt,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -117,9 +117,10 @@ pub struct PrepareConcept {
 
 #[derive(Debug, Clone)]
 #[veoveo_hub_sdk::resource_read(provider=OntologyProvider,address_type=OntologyResource,content=CurrentDomain,
-    template="ontology://domains/{repository}",address=OntologyResource::Domain(self.repository.clone()),
-    parse=|address|match address{OntologyResource::Domain(repository)=>Some(Self{repository:repository.clone()}),_=>None})]
+    template="ontology://domains/{repository}/{root_key}",address=OntologyResource::Domain{repository:self.repository.clone(),root:self.root.clone()},
+    parse=|address|match address{OntologyResource::Domain{repository,root}=>Some(Self{repository:repository.clone(),root:root.clone()}),_=>None})]
 pub struct ReadDomain {
+    pub root: BundleRoot,
     pub repository: RepositoryId,
 }
 #[derive(Debug, Clone)]

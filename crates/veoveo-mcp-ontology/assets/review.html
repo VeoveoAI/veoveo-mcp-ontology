@@ -287,16 +287,16 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      publisherButtons=new Map();
      $("domains").replaceChildren(...domainRows.map(domain=>{
        const b=button(domain.label,()=>{setDrawer(false);openDomain(domain,{bookmark:true});});b.className="publisher-row";
-       b.replaceChildren(node("strong",domain.label),node("span","Current publisher"));publisherButtons.set(domain.owner,b);return b;
+       b.replaceChildren(node("strong",domain.label),node("span","Current domain"));publisherButtons.set(domain.owner,b);return b;
      }));
-     if(!domainRows.length)$("domains").append(node("p","No current publishers on this page.","muted"));
+     if(!domainRows.length)$("domains").append(node("p","No current domains on this page.","muted"));
    }
    for(const domain of domainRows){
      const b=publisherButtons.get(domain.owner),active=currentMode&&selectedDomain===domain.owner;
      b.setAttribute("aria-current",String(active));
-     b.children[1].textContent=active&&bundle?bundle.concepts.length+" readable definitions":active&&loadingDomain?"Reading definitions…":"Current publisher";
+     b.children[1].textContent=active&&bundle?bundle.concepts.length+" readable definitions":active&&loadingDomain?"Reading definitions…":"Current domain";
    }
-   $("domain-count").textContent=domainRows.length>1?domainRows.length+" publishers":"";
+   $("domain-count").textContent=domainRows.length>1?domainRows.length+" domains":"";
  }
  function emptyState(title,message,cls="empty-state"){
    const area=$("empty-explorer");area.hidden=false;area.className=cls;area.replaceChildren(node("h3",title),node("p",message,"muted"));
@@ -333,13 +333,18 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  $("prev").addEventListener("click",()=>{setDrawer(false);cursor=previous.pop()??null;clearSelection();page();});
  $("next").addEventListener("click",()=>{if(nextCursor){setDrawer(false);previous.push(cursor);cursor=nextCursor;clearSelection();page();}});
  $("refresh").addEventListener("click",()=>{if(canBookmark()&&Object.keys(locationArgs).length){restoreContext(locationArgs,true);return;}cursor=null;previous=[];clearSelection();page();});
+ function domainOwner(selection){
+   if(!exactSelection(selection))throw Error();
+   const key=btoa(String.fromCharCode(...new TextEncoder().encode(selection.root))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"")||"_";
+   return "ontology://domains/"+selection.repository+"/"+key;
+ }
  function checkedCurrent(current,owner,expectedDomain,expectedSelection){
    if(current.domain?.owner!==owner||typeof current.domain.label!=="string"||typeof current.activeBranch!=="string"||typeof current.provider!=="string"||
-      typeof current.domain.domain!=="string"||typeof current.domain.scope!=="string"||owner!=="ontology://domains/"+current.repository)throw Error();
+      typeof current.domain.domain!=="string"||typeof current.domain.scope!=="string"||owner!==domainOwner(current.bundle?.selection))throw Error();
    if(expectedDomain&&(current.domain.domain!==expectedDomain.domain||current.domain.scope!==expectedDomain.scope))throw Error();
    if(!current.bundle)throw Error();
    const view=current.bundle;
-   if(view.selection?.repository!==current.repository||view.domain!==current.domain.domain||view.scope!==current.domain.scope||view.selection?.root!=="knowledge"||
+   if(view.selection?.repository!==current.repository||view.domain!==current.domain.domain||view.scope!==current.domain.scope||
       expectedSelection&&!sameSelection(view.selection,expectedSelection))throw Error();
    return view;
  }
@@ -1195,7 +1200,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      const concept=record.summary?.concept,selection=record.selection,parts=nativeConceptParts(uri);
      if(!parts||!exactSelection(selection)||!sameSelection(parts.selection,selection)||parts.path!==record.summary?.path||expectedSelection&&!sameSelection(expectedSelection,selection)||concept?.resource!==uri||expected&&!["resource","term","label","domain","scope","revision"].every(key=>concept[key]===expected[key]))throw Error();
      if(currentOnly){
-       const owner="ontology://domains/"+selection.repository,current=await read(owner);if(ticket!==domainEpoch)return;
+       const owner=domainOwner(selection),current=await read(owner);if(ticket!==domainEpoch)return;
        const view=checkedCurrent(current,owner,null,selection);
        currentMode=true;selectedPublisher=current.domain;selectedDomain=owner;
        showBundle(view,current.domain.label,current.provider+" · "+current.activeBranch,{auto:false});
@@ -1253,7 +1258,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
    }
    if(exactSelection(args))return ()=>openExact(args);
    if(exactSelection(args.selection)&&object(args.query)&&Object.keys(args).every(key=>["selection","query","current"].includes(key))&&(args.current===undefined||typeof args.current==="boolean")){
-     if(args.current)return ()=>openDomain({owner:"ontology://domains/"+args.selection.repository,label:"Linked current publisher"},{expectedSelection:args.selection});
+     if(args.current)return ()=>openDomain({owner:domainOwner(args.selection),label:"Linked current publisher"},{expectedSelection:args.selection});
      return ()=>openExact(args.selection);
    }
    if(exactSelection(args.base)&&typeof args.path==="string"&&args.path.length<=4096&&/^[0-9a-f]{64}$/.test(args.proposedRevision??"")&&Object.keys(args).sort().join(",")==="base,path,proposedRevision")return ()=>linkedComparison(args);

@@ -29,7 +29,6 @@ use veoveo_types::{ResourceAddress as _, ResourceUri, Sha384Digest};
 
 pub(crate) const MAX_FILE_BYTES: usize = 256 * 1024;
 const MAX_DIRECTORY_BYTES: usize = 1024 * 1024;
-const MAX_METADATA_BYTES: usize = 4 * 1024 * 1024;
 const MAX_DOMAINS: usize = 4096;
 const ESCAPE: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
@@ -309,23 +308,17 @@ pub(crate) struct ActiveSource {
     pub deployment: veoveo_types::DeploymentId,
     pub branch: String,
     pub revision: Revision,
-    pub roots: Vec<String>,
+    pub root: BundleRoot,
 }
 impl ActiveSource {
     pub fn selection(&self) -> BundleSelection {
         BundleSelection {
             repository: self.id.clone(),
             revision: self.revision.clone(),
-            root: BundleRoot::parse("knowledge").expect("published bundle root"),
+            root: self.root.clone(),
         }
     }
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ActiveSources {
-    sources: Vec<ActiveSource>,
-}
-
 #[derive(Deserialize)]
 struct BranchListing {
     repository: RepositoryId,
@@ -452,36 +445,49 @@ impl Reader {
             _ => Err(ReadError::Incomplete),
         }
     }
-    pub(crate) async fn active_sources(&self) -> Result<Vec<ActiveSource>, ReadError> {
-        let url = self.hub.route(["lore", "active-sources"]);
-        let reply: ActiveSources = json(self.get(url).await?, MAX_METADATA_BYTES).await?;
-        if reply.sources.len() > MAX_DOMAINS {
-            return Err(ReadError::Bound);
+    pub(crate) async fn domains(&self) -> Result<Vec<ActiveSource>, ReadError> {
+        self.catalog(false).await
+    }
+    pub(crate) async fn catalog(
+        &self,
+        require_complete: bool,
+    ) -> Result<Vec<ActiveSource>, ReadError> {
+        use veoveo_hub_sdk::publication::Profile;
+        let listing = self
+            .caller
+            .delegated_resources()
+            .await
+            .map_err(|_| ReadError::Incomplete)?;
+        if require_complete && !listing.is_complete() {
+            return Err(ReadError::Incomplete);
         }
+        let mut domains = Vec::new();
         let mut seen = BTreeSet::new();
-        for row in &reply.sources {
-            if !seen.insert(row.deployment)
-                || row.roots.is_empty()
-                || row.name.trim().is_empty()
-                || row.name.len() > 1024
-                || row.name.chars().any(char::is_control)
-                || row.branch.is_empty()
-                || row.branch.len() > 1000
-                || row.branch.chars().any(char::is_control)
+        for (source, path) in listing.items.iter().filter_map(|r| Profile::Okf.source(r)) {
+            if domains.len() >= MAX_DOMAINS {
+                return Err(ReadError::Bound);
+            }
+            let id =
+                RepositoryId::parse(source.repository.as_str()).map_err(|_| ReadError::Invalid)?;
+            let root = BundleRoot::parse(path).map_err(|_| ReadError::Invalid)?;
+            if !seen.insert((id.clone(), root.clone()))
+                || source.branch.is_empty()
+                || source.branch.len() > 1000
+                || source.branch.chars().any(char::is_control)
             {
                 return Err(ReadError::Invalid);
             }
+            domains.push(ActiveSource {
+                id,
+                name: format!("{} · {}", source.server, root.as_str()),
+                server: source.server,
+                deployment: source.deployment,
+                branch: source.branch,
+                revision: Revision::parse(source.revision).map_err(|_| ReadError::Invalid)?,
+                root,
+            });
         }
-        Ok(reply.sources)
-    }
-    pub(crate) async fn domains(&self) -> Result<Vec<ActiveSource>, ReadError> {
-        let mut publishers = self.active_sources().await?;
-        publishers.retain(|source| source.roots.iter().any(|root| root == "knowledge"));
-        let mut seen = BTreeSet::new();
-        if publishers.iter().any(|source| !seen.insert(&source.id)) {
-            return Err(ReadError::Invalid);
-        }
-        Ok(publishers)
+        Ok(domains)
     }
     pub(crate) async fn branch_tip(
         &self,

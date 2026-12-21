@@ -18,13 +18,13 @@ const REVIEW_DEADLINE: Duration = Duration::from_secs(120);
 
 async fn active_publication(
     reader: &Reader,
-    repository: &RepositoryId,
+    base: &BundleSelection,
 ) -> Result<Option<BranchTip>, ReadError> {
     let Some(domain) = reader
         .domains()
         .await?
         .into_iter()
-        .find(|domain| &domain.id == repository)
+        .find(|domain| domain.id == base.repository && domain.root == base.root)
     else {
         return Ok(None);
     };
@@ -40,10 +40,7 @@ async fn base_tip(
 ) -> Result<BranchTip, ReadError> {
     let tip = match branch {
         BaseBranch::PublisherCurrent => {
-            if base.root.as_str() != "knowledge" {
-                return Err(ReadError::Proposal);
-            }
-            let active = active_publication(reader, &base.repository)
+            let active = active_publication(reader, base)
                 .await?
                 .ok_or(ReadError::Unavailable)?;
             if reader
@@ -96,7 +93,7 @@ async fn compare_exact(
         revision: request.proposed_revision,
         ..request.base.clone()
     };
-    let active_publication_at_start = active_publication(reader, &request.base.repository).await?;
+    let active_publication_at_start = active_publication(reader, &request.base).await?;
     let before = read_at(reader, &request.base, &request.path).await?;
     let after = read_at(reader, &proposed, &request.path)
         .await?
@@ -104,8 +101,7 @@ async fn compare_exact(
     let recheck = reader.recheck();
     if read_at(&recheck, &request.base, &request.path).await? != before
         || read_at(&recheck, &proposed, &request.path).await?.as_ref() != Some(&after)
-        || active_publication(reader, &request.base.repository).await?
-            != active_publication_at_start
+        || active_publication(reader, &request.base).await? != active_publication_at_start
     {
         return Err(ReadError::Changed);
     }
