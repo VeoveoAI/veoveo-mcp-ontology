@@ -39,30 +39,24 @@ The hosted service declares `ontology.concepts.read`. It reaches Lore
 through the Hub as the reader. When a request needs Embedding, Artifact
 or a measured event or run from Sim, use the corresponding typed client
 and declare only the
-delegated operation the server uses. Discovery requires neither a
-catalog entry configured by hand nor a change to another server's App.
-Watching a source branch deploys the software. Only a publisher's
-explicit metadata choice makes a body of knowledge discoverable.
+delegated operation the server uses. Hub owns activation through the selected MCP composition.
+
+A publisher without its own server code can use the [content MCP](src/content/DESIGN.md)
+as a separate Factory deployment with its own slug and registration.
 
 ## Finding a domain
 
-A Lore publisher sets the text metadata key `veoveo.ontology` to `true`
-and keeps an [OKF 0.3 bundle](https://github.com/open-knowledge-format/open-knowledge-format/blob/dfef2d1572aba0f9a1b7d305f6cf02836b62cce1/SPEC.md)
-under `knowledge/` on its default branch. The repository ID identifies the
-domain. Use the Hub's [exact text metadata filter](https://github.com/VeoveoAI/veoveo-hub/blob/main/crates/veoveo-hub/DESIGN.md#exact-text-repository-metadata-discovery)
-under the current caller. Check the echoed predicate. Use the actual
-default branch and pin its tip before reading any file. A caller can
-also request a specific readable repository, revision and bundle path to
-review an unpublished proposal or reproduce a historical interpretation.
-Reading such a source does not add it to current discovery.
+Obtain [selected Factory sources](https://github.com/VeoveoAI/veoveo-hub/blob/main/crates/veoveo-hub/DESIGN.md#selected-factory-sources)
+as the caller. Each binding supplies a serving revision, its branch, the publisher
+repository and the serving provider. Use the repository as the domain identity and
+`knowledge/` as its root. Refuse ambiguous bindings instead of choosing by order.
+Read every file at the exact served revision. Check the binding again before returning
+a current result. Branch movement without a new serving revision cannot publish a change.
 
-Use stock `lore repository metadata set veoveo.ontology true` in
-the publisher's checkout after the reviewed content has been pushed.
-Read back the exact text key with `lore repository metadata get
-veoveo.ontology`. This is a repository operation. Changing a branch
-file alone cannot opt the repository into discovery. Clearing that key
-removes it from current domain listings. Neither the key nor its removal
-changes who can review an existing revision.
+An explicit repository, revision and root opens an authorized historical or proposed
+bundle for review. It cannot enter current discovery, search or the active composition.
+Preparing a change against the active branch also checks its actual tip to avoid
+overwriting a newer submission. Working branches are explicit review targets.
 
 List the readable domains first. Load one selected domain per request,
 with bounded reads of its own files. A problem in one domain cannot hold
@@ -249,7 +243,7 @@ ranking and hit format as the standard search. Read only the selected
 domain and its required dependencies. Preserve the selected revision on
 every hit and recheck its sources. The current-domain view requests
 current definitions only and verifies that the selected pin still names the
-current publisher tip before and after ranking. Exact review permits all
+serving revision before and after ranking. Exact review permits all
 statuses. The current-domain resolver omits the explicit revision and checks
 that results still belong to the displayed bundle. A draft or historical version can
 appear in an explicit review without becoming a current definition.
@@ -562,8 +556,7 @@ be accepted as a verified result.
 The read-only App shows admitted definitions and their actual evidence.
 An agent prepares a reviewable OKF file for a normal Lore workspace.
 A contributor reviews and pushes the proposal with their own Lore rights. Publication
-is an explicit change to the domain's default branch by an authorized
-publisher. Recheck the base and source grants before accepting the
+requires a selected Factory MCP serving the reviewed revision. Recheck the base and source grants before accepting the
 revision. A concurrent change requires a fresh comparison. Corrections and
 retirements keep their original revision and citations available under
 current access. Record what Lore establishes about a push separately
@@ -619,8 +612,8 @@ editing or preparation form. Open exact revision review from explicitly
 supplied supported host tool input, checking the resulting owner selection.
 A linked comparison may use its exact typed host input. Resolve a linked
 concept through the native operation and check the resulting readable record
-and bundle before displaying it. The current directory describes only opted-in
-publishers; it does not enumerate their working branches. A private revision
+and bundle before displaying it. The current directory describes only selected
+publishers. Working branches stay in Lore. A private revision
 is reachable from its admitted exact review context. A retained-world view can
 be opened from a checked native execution or observation citation. Recheck its
 explicit native world identity as before. A failed context or selection
@@ -683,9 +676,9 @@ read-only comparison keep publication and authority separate.
 ### Reviewing a change
 
 Use `compare_concept` to compare the same path and root at two exact,
-authorized revisions of one repository. Name the current default branch
-and its tip only when the publisher listing establishes them. A readable
-working revision can still be compared before its publisher opts in.
+authorized revisions of one repository. Name the serving branch
+and revision only when the selected MCP establishes them. A readable
+working revision can still be compared before publication.
 Check both selections again before showing the result. Distinguish a new
 path from a withheld file. A missing read cannot be used to claim a
 deletion or to prepare a replacement. Use the source text, file receipts
@@ -694,11 +687,11 @@ changed in the meaning, evidence and review history independently.
 Disagreement between two readable claims is a reason to show both.
 
 The `prepare_concept` operation takes an exact base and a proposal for
-one path. Select the publisher's current default branch from the
+one path. Select the publisher's serving branch from the
 authorized domain listing or name a working branch explicitly. The
 latter can be used in an unpublished repository. Use the native branch
-listing to check the named branch. Never infer the default branch from
-its spelling or the order of that listing. Check that the chosen branch
+listing to check the named branch. Never infer selection from branch names
+or listing order. Check that the chosen branch
 tip matches the base revision before preparation and before returning
 the preview. A named working branch is no assertion of publication.
 

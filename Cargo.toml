@@ -23,7 +23,7 @@ veoveo-hub-sdk = { git = "https://github.com/VeoveoAI/veoveo-hub-sdk", rev = "ce
 veoveo-hub-ui = { git = "https://github.com/VeoveoAI/veoveo-hub-ui", rev = "5000cec43cd168fafbb7f81dd08bd5526b3cd682" }
 veoveo-mcp-embedding = { git = "https://github.com/VeoveoAI/veoveo-mcp-embedding", rev = "65d0b4e3fba32153592d31fd5b45be733641588e", default-features = false }
 veoveo-mcp-artifact = { git = "https://github.com/VeoveoAI/veoveo-mcp-artifact", rev = "4ae8577b28883374ed1ca5b600e9f69af217cbc6", default-features = false }
-veoveo-mcp-sim = { git = "https://github.com/VeoveoAI/veoveo-mcp-sim", rev = "6826d7ba852fd4ffbf270dcef8c600f44ae7ae13", default-features = false }
+veoveo-mcp-sim = { git = "https://github.com/VeoveoAI/veoveo-mcp-sim", rev = "c6556e7e3178f95f26745f26123f5e470501192e", default-features = false }
 base64 = "0.23.1"
 chrono = { version = "0.4.45", default-features = false, features = ["serde", "clock"] }
 percent-encoding = "2.3.2"

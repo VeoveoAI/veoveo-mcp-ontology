@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use veoveo_hub_sdk::{
     PublicDeployment, TelemetryGuard,
-    hosting::{Hosted, HostedServer, ServerCalls},
+    hosting::{DomainServer, Hosted, HostedServer, ServerCalls},
     init_server_telemetry,
     registration::{ClientMetadata, client::Registration, statement::ServerKeyPair},
 };
@@ -26,11 +26,24 @@ pub async fn run() -> Result<()> {
     let _ = dotenvy::dotenv();
     let args = Args::parse();
     let deployment = args.public_deployment()?;
-    let declaration = mcp::registration(&deployment, args.deployment_id)?;
-    mcp::REGISTRATION
-        .set(declaration.clone())
-        .map_err(|_| anyhow::anyhow!("the registration was declared twice"))?;
-    mcp::force_setup();
+    let declaration = if let Some(slug) = args.content_server.clone() {
+        let linked = std::env::var_os("VEOVEO_LINKED_REVISION").is_some();
+        let path = if linked { "/sandbox/link" } else { "." };
+        crate::content::initialize(
+            slug,
+            &deployment,
+            args.deployment_id,
+            std::path::Path::new(path),
+            linked,
+        )?
+    } else {
+        let declaration = mcp::registration(&deployment, args.deployment_id)?;
+        mcp::REGISTRATION
+            .set(declaration.clone())
+            .map_err(|_| anyhow::anyhow!("the registration was declared twice"))?;
+        mcp::force_setup();
+        declaration
+    };
     if args.describe_registration {
         let metadata = registration::prepare(&args, declaration)?;
         serde_json::to_writer_pretty(std::io::stdout().lock(), &metadata)?;
@@ -78,8 +91,31 @@ async fn serve(
             .as_ref()
             .context("serving requires a Hub issuer")?,
     )?;
-    let domain = OntologyMcp::new(hub).context("assembling the App's document")?;
-    let hosted = HostedServer::for_domain::<OntologyMcp>()
+    if args.content_server.is_some() {
+        host(
+            crate::content::Content(hub),
+            args,
+            deployment,
+            registration,
+            http,
+            calls,
+        )
+        .await
+    } else {
+        let domain = OntologyMcp::new(hub).context("assembling the App's document")?;
+        host(domain, args, deployment, registration, http, calls).await
+    }
+}
+
+async fn host<D: DomainServer>(
+    domain: D,
+    args: &Args,
+    deployment: &PublicDeployment,
+    registration: &Registration,
+    http: reqwest::Client,
+    calls: ServerCalls,
+) -> Result<()> {
+    let hosted = HostedServer::for_domain::<D>()
         .deployment(deployment, args.allow_loopback_hosts)?
         .allowed_hosts(args.allowed_hosts.iter().cloned())
         .internal_trust(registration.access_tokens(), http)?

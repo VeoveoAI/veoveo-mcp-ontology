@@ -334,10 +334,10 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  $("next").addEventListener("click",()=>{if(nextCursor){setDrawer(false);previous.push(cursor);cursor=nextCursor;clearSelection();page();}});
  $("refresh").addEventListener("click",()=>{if(canBookmark()&&Object.keys(locationArgs).length){restoreContext(locationArgs,true);return;}cursor=null;previous=[];clearSelection();page();});
  function checkedCurrent(current,owner,expectedDomain,expectedSelection){
-   if(current.domain?.owner!==owner||typeof current.domain.label!=="string"||typeof current.defaultBranch!=="string"||
+   if(current.domain?.owner!==owner||typeof current.domain.label!=="string"||typeof current.activeBranch!=="string"||typeof current.provider!=="string"||
       typeof current.domain.domain!=="string"||typeof current.domain.scope!=="string"||owner!=="ontology://domains/"+current.repository)throw Error();
    if(expectedDomain&&(current.domain.domain!==expectedDomain.domain||current.domain.scope!==expectedDomain.scope))throw Error();
-   if(!current.bundle){if(expectedSelection)throw Error();return null;}
+   if(!current.bundle)throw Error();
    const view=current.bundle;
    if(view.selection?.repository!==current.repository||view.domain!==current.domain.domain||view.scope!==current.domain.scope||view.selection?.root!=="knowledge"||
       expectedSelection&&!sameSelection(view.selection,expectedSelection))throw Error();
@@ -351,8 +351,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      const current=await read(domain.owner);if(ticket!==domainEpoch)return;
      const view=checkedCurrent(current,domain.owner,expectedSelection?null:domain,expectedSelection);
      selectedPublisher=current.domain;$("domain-title").textContent=current.domain.label;
-     if(!view){$("domain-state").textContent="The default branch has no revision.";emptyState("No published definitions","This publisher has no current revision yet.");return;}
-     showBundle(view,current.domain.label,"Current default branch · "+current.defaultBranch,{auto,bookmark});
+     showBundle(view,current.domain.label,current.provider+" · "+current.activeBranch,{auto,bookmark});
    }catch{if(ticket===domainEpoch)unavailable("This publisher is unavailable. Choose another publisher or refresh.");}
    finally{if(ticket===domainEpoch){loadingDomain=null;renderDomains();}}
  }
@@ -1199,7 +1198,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
        const owner="ontology://domains/"+selection.repository,current=await read(owner);if(ticket!==domainEpoch)return;
        const view=checkedCurrent(current,owner,null,selection);
        currentMode=true;selectedPublisher=current.domain;selectedDomain=owner;
-       showBundle(view,current.domain.label,"Current default branch · "+current.defaultBranch,{auto:false});
+       showBundle(view,current.domain.label,current.provider+" · "+current.activeBranch,{auto:false});
      }else{
        const result=await call("review_bundle",selection);if(ticket!==domainEpoch)return;
        if(!sameSelection(result.selection,selection))throw Error();

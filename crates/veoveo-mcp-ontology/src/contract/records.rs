@@ -143,9 +143,9 @@ pub struct BundleView {
 pub struct CurrentDomain {
     pub domain: Domain,
     pub repository: RepositoryId,
-    pub default_branch: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bundle: Option<BundleView>,
+    pub active_branch: String,
+    pub provider: veoveo_types::ServerSlug,
+    pub bundle: BundleView,
 }
 
 /// The actual branch consulted for an exact-base preview.
@@ -164,7 +164,7 @@ pub struct ConceptComparison {
     pub proposed: BundleSelection,
     pub path: RelativePath,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub current_default: Option<BranchTip>,
+    pub active_publication: Option<BranchTip>,
     /// None only when the exact parent tree established a free path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<ConceptRecord>,

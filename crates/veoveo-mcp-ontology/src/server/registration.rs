@@ -9,6 +9,7 @@ use veoveo_hub_sdk::registration::{
 
 use super::config::Args;
 use crate::mcp::AUTHORIZATION;
+use veoveo_hub_sdk::hosting::DomainServer;
 
 /// What registering leaves for serving.
 pub(super) struct Registered {
@@ -74,7 +75,14 @@ pub(super) async fn register(
 /// This synchronous boundary only reads/writes the native key directory.
 pub(super) fn prepare(args: &Args, declaration: RegistrationDeclaration) -> Result<ClientMetadata> {
     KeyDirectory::new(&args.key_directory)
-        .prepare(declaration, AUTHORIZATION.clone())
+        .prepare(
+            declaration,
+            if args.content_server.is_some() {
+                crate::content::Content::routes().authorization()
+            } else {
+                AUTHORIZATION.clone()
+            },
+        )
         .context("preparing the server's registration metadata")
 }
 

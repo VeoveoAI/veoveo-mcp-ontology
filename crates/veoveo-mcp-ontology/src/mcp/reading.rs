@@ -4,7 +4,7 @@ use crate::{
     bundle::Bundle,
     contract::*,
     identity,
-    lore::{DomainMetadata, ReadError, Reader},
+    lore::{ActiveSource, ReadError, Reader},
     world,
 };
 use rmcp::{ErrorData as McpError, RoleServer, service::RequestContext};
@@ -111,33 +111,33 @@ pub(super) async fn domains_resource(
     domain_page(&domain, read.selection(), &context).await
 }
 
-type Pin = (DomainMetadata, Option<BundleSelection>);
-
-async fn confirm(reader: &Reader, pins: &[Pin], all: bool) -> Result<(), ReadError> {
+async fn confirm(reader: &Reader, pins: &[ActiveSource], all: bool) -> Result<(), ReadError> {
     let listing = reader.domains().await?;
     if all && listing.len() != pins.len() {
         return Err(ReadError::Changed);
     }
-    for (row, selection) in pins {
+    for row in pins {
         let current = listing
             .iter()
             .find(|entry| entry.id == row.id)
             .ok_or(ReadError::Changed)?;
-        if current != row || reader.pin(current).await? != *selection {
+        if current != row {
             return Err(ReadError::Changed);
         }
     }
     Ok(())
 }
-async fn read_current(reader: &Reader, repository: &RepositoryId) -> Result<Pin, ReadError> {
+async fn read_current(
+    reader: &Reader,
+    repository: &RepositoryId,
+) -> Result<ActiveSource, ReadError> {
     let row = reader
         .domains()
         .await?
         .into_iter()
         .find(|row| &row.id == repository)
         .ok_or(ReadError::Unavailable)?;
-    let selection = reader.pin(&row).await?;
-    Ok((row, selection))
+    Ok(row)
 }
 pub(super) async fn domain(
     server: OntologyMcp,
@@ -148,23 +148,19 @@ pub(super) async fn domain(
     let pin = read_current(&reader, &read.repository)
         .await
         .map_err(error)?;
-    let bundle = match &pin.1 {
-        Some(selection) => Some(
-            Bundle::load(&reader, selection.clone())
-                .await
-                .map_err(error)?
-                .view(true)
-                .map_err(error)?,
-        ),
-        None => None,
-    };
+    let bundle = Bundle::load(&reader, pin.selection())
+        .await
+        .map_err(error)?
+        .view(true)
+        .map_err(error)?;
     confirm(&reader, std::slice::from_ref(&pin), false)
         .await
         .map_err(error)?;
     Ok(CurrentDomain {
-        domain: identity::domain(reader.origin(), &pin.0).map_err(error)?,
-        repository: pin.0.id,
-        default_branch: pin.0.default_branch,
+        domain: identity::domain(reader.origin(), &pin).map_err(error)?,
+        repository: pin.id,
+        active_branch: pin.branch,
+        provider: pin.server,
         bundle,
     })
 }
@@ -451,19 +447,16 @@ async fn resolve_read(
         }
         let mut pins = Vec::new();
         for row in domains {
-            let pin = reader.pin(&row).await?;
-            if let Some(pinned) = &pin {
-                Bundle::resolve(
-                    reader,
-                    pinned,
-                    &query.selector,
-                    selection.term_path.as_ref(),
-                    true,
-                    &mut matches,
-                )
-                .await?;
-            }
-            pins.push((row, pin));
+            Bundle::resolve(
+                reader,
+                &row.selection(),
+                &query.selector,
+                selection.term_path.as_ref(),
+                true,
+                &mut matches,
+            )
+            .await?;
+            pins.push(row);
         }
         confirm(reader, &pins, all).await?;
     }
@@ -507,31 +500,26 @@ async fn global_search(
     let mut docs: Vec<SnapshotDocument> = Vec::new();
     let mut text_bytes = 0usize;
     let mut pins = Vec::new();
-    let mut stamps: Vec<Option<Sha384Digest>> = Vec::new();
+    let mut stamps: Vec<Sha384Digest> = Vec::new();
     for row in domains {
-        let pin = reader.pin(&row).await.map_err(|_| search_error())?;
-        if let Some(selection) = &pin {
-            let bundle = Bundle::load(reader, selection.clone())
-                .await
-                .map_err(|_| search_error())?;
-            if bundle.incomplete() {
-                return Err(search_error());
-            }
-            let selected = bundle.search_documents(true).map_err(|_| search_error())?;
-            text_bytes = text_bytes
-                .checked_add(selected.iter().map(|doc| doc.text.len()).sum::<usize>())
-                .ok_or_else(search_error)?;
-            if docs.len() + selected.len() > MAX_SNAPSHOT_RECORDS
-                || text_bytes > MAX_SNAPSHOT_TEXT_BYTES
-            {
-                return Err(search_error());
-            }
-            docs.extend(selected);
-            stamps.push(Some(bundle.stamp().map_err(|_| search_error())?));
-        } else {
-            stamps.push(None);
+        let bundle = Bundle::load(reader, row.selection())
+            .await
+            .map_err(|_| search_error())?;
+        if bundle.incomplete() {
+            return Err(search_error());
         }
-        pins.push((row, pin));
+        let selected = bundle.search_documents(true).map_err(|_| search_error())?;
+        text_bytes = text_bytes
+            .checked_add(selected.iter().map(|doc| doc.text.len()).sum::<usize>())
+            .ok_or_else(search_error)?;
+        if docs.len() + selected.len() > MAX_SNAPSHOT_RECORDS
+            || text_bytes > MAX_SNAPSHOT_TEXT_BYTES
+        {
+            return Err(search_error());
+        }
+        docs.extend(selected);
+        stamps.push(bundle.stamp().map_err(|_| search_error())?);
+        pins.push(row);
     }
     let hits = rank_snapshot(&EmbeddingClient, reader.caller(), query, docs)
         .await
@@ -542,14 +530,12 @@ async fn global_search(
         .await
         .map_err(|_| search_error())?;
     let recheck = reader.recheck();
-    for ((_, pin), stamp) in pins.iter().zip(stamps) {
-        if let Some(selection) = pin {
-            let bundle = Bundle::load(&recheck, selection.clone())
-                .await
-                .map_err(|_| search_error())?;
-            if bundle.incomplete() || Some(bundle.stamp().map_err(|_| search_error())?) != stamp {
-                return Err(search_error());
-            }
+    for (pin, stamp) in pins.iter().zip(stamps) {
+        let bundle = Bundle::load(&recheck, pin.selection())
+            .await
+            .map_err(|_| search_error())?;
+        if bundle.incomplete() || bundle.stamp().map_err(|_| search_error())? != stamp {
+            return Err(search_error());
         }
     }
     confirm(reader, &pins, true)
@@ -583,7 +569,7 @@ async fn scoped_search(
         let pin = read_current(reader, &read.selection.repository)
             .await
             .map_err(error)?;
-        if pin.1.as_ref() != Some(&read.selection) {
+        if pin.selection() != read.selection {
             return Err(error(ReadError::Changed).into());
         }
         Some(pin)

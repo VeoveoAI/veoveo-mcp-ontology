@@ -9,12 +9,12 @@ Discover the real tools and their schemas from the MCP catalog. Begin with
 `ontology__list_domains` and open the selected domain's returned owner resource.
 An explicit repository, revision and bundle root can be opened with
 `ontology__review_bundle` even when it has not entered current discovery. Only
-stable definitions at an opted-in publisher's current default branch appear in
+stable definitions at a selected MCP's serving revision appear in
 ordinary current results. Use `ontology__resolve_concept` within the selected
 domain and scope. Include its exact revision for explicit review. Use
 `ontology__search_domain` with the exact bundle selection, the shared knowledge
 query and `current: true` only for current definitions. The broader
-`ontology__search_knowledge` searches opted-in current publishers. Both use the
+`ontology__search_knowledge` searches selected publishers. Both use the
 caller's Embedding grant. Listing, resolution and record reads require no
 embedding or computation. Report ambiguous terms or incomplete searches. If a native provider is temporarily unavailable, the domain can still show independent local definitions. An incomplete view does not establish absence.
 
@@ -65,7 +65,7 @@ only through a separate authorized Lore publication.
 
 Use `ontology__compare_concept` with the exact base selection, proposed revision
 and same path. Inspect both OKF records, sources and their declared review
-histories. Compare the current publisher default separately when present.
+histories. Compare the serving revision separately when present.
 
 Use `ontology__prepare_concept` to prepare one draft against the exact tip of
 `publisher_current` or a named `working_branch`. Choose `create` for a path
@@ -91,7 +91,7 @@ an ordinary owner-authorized Lore workspace. Check the branch and diff there,
 then use native Lore review, commit and push with the intended authority.
 Refresh the actual repository revision and compare again if the base moves.
 A preview leaves the repository untouched. Explicitly publish the reviewed
-revision through the publisher's native branch workflow. Reopen the resulting
-exact revision and current domain to verify what publication changed. For an
-independent publisher, set the documented text metadata opt-in
-`veoveo.ontology=true` through Lore only after the intended content exists.
+revision through the publisher's normal Factory workflow. Check the selected
+MCP, its serving branch and its applied revision in Hub. Reopen the exact
+revision and current domain to verify publication. A push or repository tag
+alone cannot activate a definition.

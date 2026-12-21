@@ -31,8 +31,6 @@ pub(crate) const MAX_FILE_BYTES: usize = 256 * 1024;
 const MAX_DIRECTORY_BYTES: usize = 1024 * 1024;
 const MAX_METADATA_BYTES: usize = 4 * 1024 * 1024;
 const MAX_DOMAINS: usize = 4096;
-const KEY: &str = "veoveo.ontology";
-const TEXT: &str = "true";
 const ESCAPE: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
     .remove(b'.')
@@ -301,29 +299,31 @@ impl<Key: Ord + Clone, Proof: Clone> PeerChecks<Key, Proof> {
     }
 }
 
+/// The platform's binding between a selected MCP and its native source.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-struct TextMatch {
-    key: String,
-    text: String,
-}
-impl TextMatch {
-    fn admitted(&self) -> bool {
-        self.key == KEY && self.text == TEXT
-    }
-}
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct DomainMetadata {
+#[serde(deny_unknown_fields)]
+pub(crate) struct ActiveSource {
     pub id: RepositoryId,
     pub name: String,
-    pub default_branch: String,
-    matched_metadata: TextMatch,
+    pub server: veoveo_types::ServerSlug,
+    pub deployment: veoveo_types::DeploymentId,
+    pub branch: String,
+    pub revision: Revision,
+    pub roots: Vec<String>,
+}
+impl ActiveSource {
+    pub fn selection(&self) -> BundleSelection {
+        BundleSelection {
+            repository: self.id.clone(),
+            revision: self.revision.clone(),
+            root: BundleRoot::parse("knowledge").expect("published bundle root"),
+        }
+    }
 }
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DomainListing {
-    repositories: Vec<DomainMetadata>,
-    metadata_filter: TextMatch,
+#[serde(deny_unknown_fields)]
+struct ActiveSources {
+    sources: Vec<ActiveSource>,
 }
 
 #[derive(Deserialize)]
@@ -452,40 +452,43 @@ impl Reader {
             _ => Err(ReadError::Incomplete),
         }
     }
-    pub(crate) async fn domains(&self) -> Result<Vec<DomainMetadata>, ReadError> {
-        let mut url = self.hub.route(["lore", "repositories"]);
-        url.query_pairs_mut()
-            .append_pair("metadataKey", KEY)
-            .append_pair("metadataText", TEXT);
-        let reply: DomainListing = json(self.get(url).await?, MAX_METADATA_BYTES).await?;
-        if !reply.metadata_filter.admitted() {
-            return Err(ReadError::Invalid);
-        }
-        if reply.repositories.len() > MAX_DOMAINS {
+    pub(crate) async fn active_sources(&self) -> Result<Vec<ActiveSource>, ReadError> {
+        let url = self.hub.route(["lore", "active-sources"]);
+        let reply: ActiveSources = json(self.get(url).await?, MAX_METADATA_BYTES).await?;
+        if reply.sources.len() > MAX_DOMAINS {
             return Err(ReadError::Bound);
         }
         let mut seen = BTreeSet::new();
-        for row in &reply.repositories {
-            if !row.matched_metadata.admitted()
-                || !seen.insert(&row.id)
+        for row in &reply.sources {
+            if !seen.insert(row.deployment)
+                || row.roots.is_empty()
                 || row.name.trim().is_empty()
                 || row.name.len() > 1024
                 || row.name.chars().any(char::is_control)
-                || row.default_branch.is_empty()
-                || row.default_branch.len() > 256
-                || row.default_branch.chars().any(char::is_control)
+                || row.branch.is_empty()
+                || row.branch.len() > 1000
+                || row.branch.chars().any(char::is_control)
             {
                 return Err(ReadError::Invalid);
             }
         }
-        Ok(reply.repositories)
+        Ok(reply.sources)
+    }
+    pub(crate) async fn domains(&self) -> Result<Vec<ActiveSource>, ReadError> {
+        let mut publishers = self.active_sources().await?;
+        publishers.retain(|source| source.roots.iter().any(|root| root == "knowledge"));
+        let mut seen = BTreeSet::new();
+        if publishers.iter().any(|source| !seen.insert(&source.id)) {
+            return Err(ReadError::Invalid);
+        }
+        Ok(publishers)
     }
     pub(crate) async fn branch_tip(
         &self,
         repository: &RepositoryId,
         branch: &str,
     ) -> Result<Option<Revision>, ReadError> {
-        if branch.is_empty() || branch.len() > 256 || branch.chars().any(char::is_control) {
+        if branch.is_empty() || branch.len() > 1000 || branch.chars().any(char::is_control) {
             return Err(ReadError::Invalid);
         }
         let url = self
@@ -505,19 +508,6 @@ impl Reader {
             .find(|item| item.name == branch)
             .ok_or(ReadError::Unavailable)?
             .latest)
-    }
-    pub(crate) async fn pin(
-        &self,
-        domain: &DomainMetadata,
-    ) -> Result<Option<BundleSelection>, ReadError> {
-        Ok(self
-            .branch_tip(&domain.id, &domain.default_branch)
-            .await?
-            .map(|revision| BundleSelection {
-                repository: domain.id.clone(),
-                revision,
-                root: BundleRoot::parse("knowledge").expect("default bundle root"),
-            }))
     }
     /// Absence is established from an exact readable parent directory. A
     /// failed file read (including a denied contributor) is never absence.

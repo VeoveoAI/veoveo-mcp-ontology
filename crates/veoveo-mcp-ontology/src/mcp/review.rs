@@ -16,7 +16,7 @@ use veoveo_types::Sha384Digest;
 
 const REVIEW_DEADLINE: Duration = Duration::from_secs(120);
 
-async fn current_default(
+async fn active_publication(
     reader: &Reader,
     repository: &RepositoryId,
 ) -> Result<Option<BranchTip>, ReadError> {
@@ -28,13 +28,10 @@ async fn current_default(
     else {
         return Ok(None);
     };
-    Ok(reader
-        .branch_tip(repository, &domain.default_branch)
-        .await?
-        .map(|revision| BranchTip {
-            branch: domain.default_branch,
-            revision,
-        }))
+    Ok(Some(BranchTip {
+        branch: domain.branch,
+        revision: domain.revision,
+    }))
 }
 async fn base_tip(
     reader: &Reader,
@@ -46,9 +43,18 @@ async fn base_tip(
             if base.root.as_str() != "knowledge" {
                 return Err(ReadError::Proposal);
             }
-            current_default(reader, &base.repository)
+            let active = active_publication(reader, &base.repository)
                 .await?
-                .ok_or(ReadError::Unavailable)?
+                .ok_or(ReadError::Unavailable)?;
+            if reader
+                .branch_tip(&base.repository, &active.branch)
+                .await?
+                .as_ref()
+                != Some(&active.revision)
+            {
+                return Err(ReadError::Changed);
+            }
+            active
         }
         BaseBranch::WorkingBranch { branch } => BranchTip {
             branch: branch.clone(),
@@ -90,7 +96,7 @@ async fn compare_exact(
         revision: request.proposed_revision,
         ..request.base.clone()
     };
-    let current_default_at_start = current_default(reader, &request.base.repository).await?;
+    let active_publication_at_start = active_publication(reader, &request.base.repository).await?;
     let before = read_at(reader, &request.base, &request.path).await?;
     let after = read_at(reader, &proposed, &request.path)
         .await?
@@ -98,7 +104,8 @@ async fn compare_exact(
     let recheck = reader.recheck();
     if read_at(&recheck, &request.base, &request.path).await? != before
         || read_at(&recheck, &proposed, &request.path).await?.as_ref() != Some(&after)
-        || current_default(reader, &request.base.repository).await? != current_default_at_start
+        || active_publication(reader, &request.base.repository).await?
+            != active_publication_at_start
     {
         return Err(ReadError::Changed);
     }
@@ -106,7 +113,7 @@ async fn compare_exact(
         base: request.base,
         proposed,
         path: request.path,
-        current_default: current_default_at_start,
+        active_publication: active_publication_at_start,
         before: before.map(|(record, _)| record),
         after: after.0,
     })

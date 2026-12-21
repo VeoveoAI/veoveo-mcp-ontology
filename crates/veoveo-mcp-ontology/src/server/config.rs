@@ -11,6 +11,9 @@ use veoveo_hub_sdk::{PublicDeployment, parse_allowed_host_authority};
 #[derive(Parser)]
 #[command(name = "veoveo-mcp-ontology", about = "Ontology MCP server")]
 pub(super) struct Args {
+    /// Run a standalone read-only content provider with this Factory MCP slug.
+    #[arg(long)]
+    pub content_server: Option<veoveo_types::ServerSlug>,
     /// Print native public metadata without Hub or telemetry startup.
     #[arg(long)]
     pub describe_registration: bool,

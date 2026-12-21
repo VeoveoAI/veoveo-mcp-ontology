@@ -1,7 +1,7 @@
 //! Stable vocabulary IRIs, distinguished from versioned native resource URIs.
 use crate::{
     contract::{BundleRoot, BundleSelection, OntologyResource, RelativePath, RepositoryId},
-    lore::{DomainMetadata, ReadError},
+    lore::{ActiveSource, ReadError},
 };
 use url::Url;
 use veoveo_hub_sdk::ontology::{Concept, Domain, NativeRevision, VocabularyIri};
@@ -77,7 +77,7 @@ pub(crate) fn scope_iri(
 ) -> Result<VocabularyIri, ReadError> {
     term_iri(origin, repository, Some(root), None)
 }
-pub(crate) fn domain(origin: &Url, row: &DomainMetadata) -> Result<Domain, ReadError> {
+pub(crate) fn domain(origin: &Url, row: &ActiveSource) -> Result<Domain, ReadError> {
     Ok(Domain {
         domain: domain_iri(origin, &row.id)?,
         scope: scope_iri(

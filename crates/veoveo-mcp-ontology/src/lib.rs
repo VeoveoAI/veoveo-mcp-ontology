@@ -7,6 +7,8 @@ pub fn server() -> veoveo_types::ServerSlug {
 #[cfg(feature = "server")]
 mod bundle;
 #[cfg(feature = "server")]
+mod content;
+#[cfg(feature = "server")]
 mod identity;
 #[cfg(feature = "server")]
 pub mod lore;

@@ -53,7 +53,7 @@ struct NativeState {
     query_reader: bool,
     denied_source_path: Option<&'static str>,
     withdraw_world_contributor_after_read: bool,
-    opted: bool,
+    active: bool,
     root_granted: bool,
     contributor_granted: bool,
     wrong_contributor_bytes: bool,
@@ -61,6 +61,7 @@ struct NativeState {
     wrong_listing: bool,
     move_after_read: bool,
     moved: bool,
+    pushed: bool,
     reads: Vec<(String, String, String)>,
 }
 impl Default for NativeState {
@@ -71,7 +72,7 @@ impl Default for NativeState {
             query_reader: false,
             denied_source_path: None,
             withdraw_world_contributor_after_read: false,
-            opted: true,
+            active: true,
             root_granted: true,
             contributor_granted: true,
             wrong_contributor_bytes: false,
@@ -79,38 +80,43 @@ impl Default for NativeState {
             wrong_listing: false,
             move_after_read: false,
             moved: false,
+            pushed: false,
             reads: vec![],
         }
     }
 }
 type Shared = Arc<Mutex<NativeState>>;
-fn row(id: &str, label: &str) -> Value {
-    json!({"id":id,"name":label,"access":"read","defaultBranch":"published",
-        "matchedMetadata":{"key":"veoveo.ontology","text":"true"}})
+fn row(id: &str, label: &str, moved: bool) -> Value {
+    let (server, deployment) = if id == P {
+        ("fleet", "019a5b30-0000-7000-8000-000000000001")
+    } else {
+        ("editorial", "019a5b30-0000-7000-8000-000000000002")
+    };
+    let applied = if moved { next_revision() } else { revision() };
+    json!({"id":id,"name":label,"server":server,"deployment":deployment,
+           "branch":"published","revision":applied,"roots":["knowledge"]})
 }
 async fn domains(
     State(state): State<Shared>,
     Query(query): Query<BTreeMap<String, String>>,
 ) -> Response {
-    if query.get("metadataKey").map(String::as_str) != Some("veoveo.ontology")
-        || query.get("metadataText").map(String::as_str) != Some("true")
-    {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
+    assert!(
+        query.is_empty(),
+        "no repository filters or activation overrides"
+    );
     let state = state.lock().unwrap();
-    let mut entries = vec![row(Q, "Independent definitions")];
-    if state.opted && state.root_granted {
-        entries.push(row(P, "Publisher definitions"));
+    let mut entries = vec![row(Q, "Independent definitions", false)];
+    if state.active && state.root_granted {
+        entries.push(row(P, "Publisher definitions", state.moved));
     }
-    Json(json!({"repositories":entries,"metadataFilter":{"key":"veoveo.ontology","text":"true"}}))
-        .into_response()
+    Json(json!({"sources":entries})).into_response()
 }
 async fn branches(State(state): State<Shared>, Path(repository): Path<String>) -> Response {
     let state = state.lock().unwrap();
     if repository == P && !state.root_granted {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let tip = if repository == P && state.moved {
+    let tip = if repository == P && (state.pushed || state.moved) {
         next_revision()
     } else {
         revision()
@@ -526,7 +532,7 @@ async fn typed_discovery_review_relations_search_and_revocation_use_native_exact
         let mut mesh=TestMesh::bind().await;
         let texts=embedding::serve(&mut mesh);
         let artifact=artifact::serve(&mut mesh);
-        mesh.hub_route(Router::new().route("/lore/repositories",get(domains))
+        mesh.hub_route(Router::new().route("/lore/active-sources",get(domains))
             .route("/lore/repositories/{repository}/branches",get(branches))
             .route("/lore/repositories/{repository}/files/{selector}/{*path}",get(file))
             .with_state(native.clone()));
@@ -559,7 +565,7 @@ async fn typed_discovery_review_relations_search_and_revocation_use_native_exact
         assert!(native.lock().unwrap().reads.is_empty(),"discovery reads no files");
         let current_uri=format!("ontology://domains/{P}");
         let current=contents(&read(&mesh,&current_uri).await,&current_uri);
-        assert_eq!(current["defaultBranch"],"published");
+        assert_eq!(current["activeBranch"],"published");
         let current=&current["bundle"];
         assert_eq!(current["selection"]["revision"],revision());
         for excluded in ["draft.md","retired.md","cycle-a.md","cycle-b.md","missing.md","index.md","log.md","revision-cycle.md"]{
@@ -642,7 +648,7 @@ async fn typed_discovery_review_relations_search_and_revocation_use_native_exact
         let compared=&comparison["result"]["structuredContent"];
         assert_eq!(compared["before"]["body"],exact["body"],"{comparison}");
         assert_eq!(compared["after"]["body"],"Revised wording.");
-        assert_eq!(compared["currentDefault"]["revision"],revision());
+        assert_eq!(compared["activePublication"]["revision"],revision());
         let new=mesh.call("ontology","compare_concept",json!({"base":selection,"proposedRevision":next_revision(),"path":"new.md"})).await;
         assert!(new["result"]["structuredContent"]["before"].is_null());assert_eq!(new["result"]["structuredContent"]["after"]["body"],"New proposal.");
 
@@ -677,6 +683,12 @@ async fn typed_discovery_review_relations_search_and_revocation_use_native_exact
         assert!(prepared["result"]["structuredContent"]["sources"][0]["receipt"].is_object(),"{prepared}");
         let mut conflict=proposal.clone();conflict["sources"][0]["resource"]=json!("/term.md");
         let conflict=mesh.call("ontology","prepare_concept",conflict).await;assert!(conflict["error"].is_object()||conflict["result"]["isError"]==true,"{conflict}");
+        native.lock().unwrap().pushed=true;
+        let serving=contents(&read(&mesh,&current_uri).await,&current_uri);
+        assert_eq!(serving["bundle"]["selection"]["revision"],revision(),"an unserved push cannot activate definitions");
+        let stale=mesh.call("ontology","prepare_concept",proposal.clone()).await;
+        assert!(stale["error"].is_object()||stale["result"]["isError"]==true,"{stale}");
+        native.lock().unwrap().pushed=false;
         native.lock().unwrap().moved=true;
         let changed=mesh.call("ontology","prepare_concept",proposal).await;
         assert!(changed["error"].is_object()||changed["result"]["isError"]==true,"{changed}");
@@ -745,14 +757,14 @@ async fn typed_discovery_review_relations_search_and_revocation_use_native_exact
         assert!(read(&mesh,uri).await["error"].is_object());
         native.lock().unwrap().wrong_listing=false;
 
-        native.lock().unwrap().opted=false;
+        native.lock().unwrap().active=false;
         assert!(read(&mesh,&current_uri).await["error"].is_object());
         assert_eq!(contents(&read(&mesh,uri).await,uri)["summary"]["concept"]["resource"],uri);
         let unpublished=mesh.call("ontology","prepare_concept",json!({"base":selection,"branch":{"kind":"working_branch","branch":"published"},"path":"unpublished-draft.md","change":"create","kind":"Hypothesis","title":"Unpublished draft","body":"Proposed test.","sources":[]})).await;
         assert_eq!(unpublished["result"]["structuredContent"]["baseTip"]["branch"],"published","{unpublished}");
         let compared=mesh.call("ontology","compare_concept",json!({"base":selection,"proposedRevision":next_revision(),"path":"term.md"})).await;
-        assert!(compared["result"]["structuredContent"]["currentDefault"].is_null());assert!(compared["result"]["structuredContent"]["after"].is_object());
-        native.lock().unwrap().opted=true;
+        assert!(compared["result"]["structuredContent"]["activePublication"].is_null());assert!(compared["result"]["structuredContent"]["after"].is_object());
+        native.lock().unwrap().active=true;
         native.lock().unwrap().move_after_read=true;
         assert!(read(&mesh,&current_uri).await["error"].is_object(),"tip changes fence current delivery");
         assert_eq!(contents(&read(&mesh,uri).await,uri)["summary"]["concept"]["resource"],uri);
@@ -769,7 +781,7 @@ async fn native_wait_allowance_preserves_browse_and_refuses_incomplete_global_ra
         let native:Shared=Arc::default();let mut mesh=TestMesh::bind().await;
         let texts=embedding::serve(&mut mesh);let owner=artifact::serve(&mut mesh);
         owner.lock().unwrap().delay=Duration::from_millis(4500);
-        mesh.hub_route(Router::new().route("/lore/repositories",get(domains))
+        mesh.hub_route(Router::new().route("/lore/active-sources",get(domains))
             .route("/lore/repositories/{repository}/branches",get(branches))
             .route("/lore/repositories/{repository}/files/{selector}/{*path}",get(file)).with_state(native));
         let calls=mesh.register(AUTHORIZATION.clone());
@@ -808,7 +820,7 @@ async fn no_artifact_delegation_does_not_withhold_independent_definitions() {
     let owner = artifact::serve(&mut mesh);
     mesh.hub_route(
         Router::new()
-            .route("/lore/repositories", get(domains))
+            .route("/lore/active-sources", get(domains))
             .route("/lore/repositories/{repository}/branches", get(branches))
             .route(
                 "/lore/repositories/{repository}/files/{selector}/{*path}",
@@ -870,7 +882,7 @@ impl SimulationFixture {
         let owner = simulation::serve(&mut mesh);
         mesh.hub_route(
             Router::new()
-                .route("/lore/repositories", get(domains))
+                .route("/lore/active-sources", get(domains))
                 .route("/lore/repositories/{repository}/branches", get(branches))
                 .route(
                     "/lore/repositories/{repository}/files/{selector}/{*path}",
@@ -1070,7 +1082,7 @@ async fn concept_resolution_admits_matching_claims_only() {
         );
         assert!(fixture.owner.lock().unwrap().reads.is_empty());
 
-        // A current term read still confirms the publisher tip. Exact
+        // A current term read still confirms the serving revision. Exact
         // historical resolution of the same term stays pinned after movement.
         fixture.native.lock().unwrap().move_after_read = true;
         let moved = mesh
