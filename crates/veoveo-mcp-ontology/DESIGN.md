@@ -667,6 +667,13 @@ directory on return and while visible. Discard obsolete private labels,
 history, previews, terms and comparisons when their scope changes.
 Never infer complete absence from an empty publisher page.
 
+Do not start a second history or folder read during a pending one.
+Apply a changed refresh page directly after checking its selection.
+After a failed exact review, clear the title and content. Offer a
+fresh read of that same immutable selection or a return to the folder
+picker, without requiring the reader to repeat discovery. Neither
+action can substitute the current branch or reuse an old access check.
+
 Keep the ordinary all-concepts view. A review queue filters only the
 summaries already admitted in the selected bundle. Group by authored
 type, or select actual draft status, stale material or Feedback. The broad

@@ -353,7 +353,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      const answer=await read(uri);if(ticket!==pageEpoch)return;
      if(!Array.isArray(answer?.items)||answer.items.some(domain=>!object(domain)||typeof domain.label!=="string"||typeof domain.owner!=="string"||!domain.owner.startsWith("ontology://domains/")||typeof domain.domain!=="string"||typeof domain.scope!=="string")||new Set(answer.items.map(row=>row.owner)).size!==answer.items.length)throw Error();
      const next=typeof answer.nextCursor==="string"?answer.nextCursor:null;
-     if(background&&next===nextCursor&&JSON.stringify(domainRows)===JSON.stringify(answer.items))return;
+     if(background&&domainRows.length&&next===nextCursor&&JSON.stringify(domainRows)===JSON.stringify(answer.items))return;
      if(background){resetTerms();publisherButtons=new Map();}
      domainRows=answer.items;renderDomains();nextCursor=next;
      $("next").disabled=!nextCursor;$("prev").disabled=!previous.length;renderPaging();$("status").textContent="";
@@ -1222,10 +1222,21 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  async function openExact(selection,{auto=true,label="Linked exact revision",bookmark=false}={}){
    clearSelection();const ticket=domainEpoch;$("domain-title").textContent=label;$("domain-state").textContent="Reading the exact authorized revision…";
    emptyState("Loading definitions","Checking the linked revision under current access.","loading-block");
+   const folders=()=>pick({kind:"folders",selection:{...selection,root:folderParent(selection.root)},offset:0});
+   $("empty-explorer").append(button("Back to folders",folders));
    try{const answer=await call("review_bundle",selection);if(ticket!==domainEpoch)return false;
      if(!sameSelection(answer.selection,selection))throw Error();
      showBundle(answer,label,"Exact revision review",{auto,bookmark});return true;
-   }catch{if(ticket===domainEpoch)unavailable("The linked revision or its required sources are unavailable.");return false;}
+   }catch{
+     if(ticket!==domainEpoch)return false;
+     clearSelection();
+     $("domain-state").textContent="Exact revision review";
+     emptyState("Could not open this revision","Check access to the bundle and its sources, or try again.");
+     const actions=node("div",undefined,"controls");
+     actions.append(button("Retry this revision",()=>openExact(selection,{label:"Exact revision",bookmark})),button("Back to folders",folders));
+     $("empty-explorer").append(actions);
+     return false;
+   }
  }
  async function openLinkedConcept(uri,expected,currentOnly=false,expectedSelection=null,bookmark=false){
    clearSelection();const ticket=domainEpoch;$("domain-title").textContent="Linked definition";

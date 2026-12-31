@@ -1,6 +1,6 @@
 // The current directory and review picker never select on behalf of the reader.
 let pickerEpoch=0,termEpoch=0,repoOffset=0,pickerRoute=null,repoSnapshot="",pickerSnapshot="";
-let recheckHints=null;
+let recheckHints=null,pickerPending=null;
 const repositoryId=value=>typeof value==="string"&&/^[a-f0-9]{32}$/.test(value);
 const pickerRead=async target=>{
   const {page}=await veoveoApp.tool("browse_review",{target},30000);
@@ -21,7 +21,7 @@ function resetTerms(){
   termEpoch++;$("term-section").hidden=true;$("term-hits").replaceChildren();$("term-status").textContent="";
 }
 function clearPicker(){
-  pickerEpoch++;pickerRoute=null;recheckHints=null;pickerSnapshot="";repoSnapshot="";$("picker").replaceChildren();$("picker").hidden=true;
+  pickerEpoch++;pickerRoute=null;pickerPending=null;recheckHints=null;pickerSnapshot="";repoSnapshot="";$("picker").replaceChildren();$("picker").hidden=true;
   $("source-repositories").replaceChildren();$("repository-paging").replaceChildren();
 }
 function displayDirectory(active){
@@ -205,23 +205,10 @@ function renderFolders(page,route,content,ticket){
   };
   void recheckHints();
 }
-async function pick(route,name,background=false){
-  if(background){
-    const ticket=pickerEpoch;
-    try{
-      const result=await pickerRead(route);
-      if(ticket!==pickerEpoch||route!==pickerRoute)return;
-      if(route.kind==="revisions"&&JSON.stringify(result)===pickerSnapshot)return;
-      if(route.kind==="folders"&&JSON.stringify(result)===pickerSnapshot){
-        // A linked index can lose permission independently of its directory.
-        void recheckHints?.();
-        return;
-      }
-    }catch{if(ticket!==pickerEpoch||route!==pickerRoute)return;}
-  }
+function pickerShell(route,name){
   clearSelection();setDrawer(false);$("source-list").hidden=true;displayDirectory(true);
   const area=$("picker");area.hidden=false;pickerRoute=route;
-  const ticket=pickerEpoch,folder=route.kind==="folders",pin=route.selection;
+  const folder=route.kind==="folders",pin=route.selection;
   const nav=node("nav",undefined,"controls picker-nav");
   if(folder){
     nav.append(button("← Revisions",()=>pick({kind:"revisions",repository:pin.repository})));
@@ -232,14 +219,31 @@ async function pick(route,name,background=false){
   const status=node("p",folder?"Reading folders…":"Reading push history…","muted");
   status.setAttribute("role","status");const content=node("div",undefined,"picker-content");
   area.replaceChildren(nav,heading,info,status,content);
-  heading.tabIndex=-1;heading.focus({preventScroll:true});
+  heading.tabIndex=-1;
+  return {heading,info,status,content};
+}
+async function pick(route,name,background=false){
+  if(pickerPending===route)return;
+  const shell=background?null:pickerShell(route,name);
+  shell?.heading.focus({preventScroll:true});
+  const ticket=pickerEpoch;
+  pickerPending=route;
+  const page=await pickerRead(route).catch(()=>null);
+  if(ticket!==pickerEpoch||route!==pickerRoute)return;
+  pickerPending=null;
+  const snapshot=page?JSON.stringify(page):"";
+  if(background&&page&&snapshot===pickerSnapshot){
+    // A linked index can lose permission independently of its directory.
+    void recheckHints?.();
+    return;
+  }
+  const {info,status,content}=shell??pickerShell(route);
   try{
-    const page=await pickerRead(route);if(ticket!==pickerEpoch)return;
-    pickerSnapshot=JSON.stringify(page);
+    if(!page)throw Error();
     status.textContent="";
-    if(folder)renderFolders(page,route,content,ticket);else renderRevisions(page,route,content);
+    if(route.kind==="folders")renderFolders(page,route,content,pickerEpoch);else renderRevisions(page,route,content);
+    pickerSnapshot=snapshot;
   }catch{
-    if(ticket!==pickerEpoch)return;
     info.textContent="";status.textContent="This selection is unavailable. Check access or try again.";
     content.replaceChildren(button("Retry",()=>pick(route)));
   }
