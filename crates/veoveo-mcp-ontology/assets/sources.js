@@ -44,10 +44,14 @@ function refreshDirectory(){
 }
 function directoryHome(){
   const reset=canBookmark()&&(Object.keys(locationArgs).length||locationPending);
-  const generation=++locationEpoch;ownedBookmark=null;locationArgs={};locationDisplayedUri=null;
+  const generation=++locationEpoch;locationArgs={};
   if(reset){
-    locationPending=veoveoApp.changeLocation("push",{}).catch(()=>{
-      if(generation===locationEpoch)$("status").textContent="The browser address could not be updated.";
+    closingPreview=true;
+    const keys={concept:"",repository:"",revision:"",root:""};
+    locationPending=veoveoApp.changeLocation("close",keys).catch(()=>{
+      if(generation===locationEpoch){
+        closingPreview=false;$("status").textContent="The browser address could not be updated.";
+      }
     }).finally(()=>{if(generation===locationEpoch)locationPending=null;});
   }
   showDirectory();$("source-filter").focus();

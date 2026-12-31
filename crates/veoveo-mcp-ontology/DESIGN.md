@@ -628,9 +628,14 @@ Use the optional host App location bridge for exact definition bookmarks. A
 flat location accepts the exact concept resource, the repository, revision
 and root selection, or both when they agree. Reject malformed and mixed
 locations. Read the native resource and its exact admitted bundle afresh.
-An explicit selection from the current bundle or its graph may push the
-checked exact address. Loading an initial or restored location never pushes
-another entry. Returning to the empty location reopens current discovery.
+Use the host's gallery history model. The first checked definition opened
+from Sources pushes one preview entry. Later definitions replace its exact
+address. Graph Back retraces checked neighbors within that preview. Browser
+Back returns to Sources and Forward rechecks the preview. Sources closes the
+named preview parameters, including on a copied link. An empty push cannot
+remove parameters. Render the directory immediately and avoid a duplicate
+discovery read when the host acknowledges the empty location. Loading an
+initial or restored location never pushes another entry.
 Bookmarks do not make an exact revision current or extend a grant. Hosts
 without the location bridge retain the authorized in-view neighbor history.
 
