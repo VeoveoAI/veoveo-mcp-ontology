@@ -463,7 +463,10 @@ impl Reader {
         }
         let mut domains = Vec::new();
         let mut seen = BTreeSet::new();
-        for (source, path) in listing.items.iter().filter_map(|r| Profile::Okf.source(r)) {
+        for descriptor in &listing.items {
+            let Some((source, path)) = Profile::Okf.source(descriptor) else {
+                continue;
+            };
             if domains.len() >= MAX_DOMAINS {
                 return Err(ReadError::Bound);
             }
@@ -477,9 +480,16 @@ impl Reader {
             {
                 return Err(ReadError::Invalid);
             }
+            let origin = format!("{} · {}", source.server, root.as_str());
+            let name = descriptor
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control))
+                .map_or_else(|| origin.clone(), |title| format!("{title} · {origin}"));
             domains.push(ActiveSource {
                 id,
-                name: format!("{} · {}", source.server, root.as_str()),
+                name,
                 server: source.server,
                 deployment: source.deployment,
                 branch: source.branch,

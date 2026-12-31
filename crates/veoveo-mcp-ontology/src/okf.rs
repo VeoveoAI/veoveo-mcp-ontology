@@ -99,6 +99,18 @@ fn split(source: &str) -> Result<Option<(&str, &str)>, ReadError> {
     Err(ReadError::Invalid)
 }
 
+/// A directory label is only a hint for review. It admits no concepts.
+pub(crate) fn index_title(bytes: &[u8]) -> Option<String> {
+    let (front, _) = split(std::str::from_utf8(bytes).ok()?).ok()??;
+    let map: Mapping = yaml_serde::from_str(front).ok()?;
+    if text(&map, "okf_version")?.trim() != "0.3" {
+        return None;
+    }
+    let name = text(&map, "title")?;
+    (!name.trim().is_empty() && name.len() <= 256 && !name.chars().any(char::is_control))
+        .then(|| name.trim().to_owned())
+}
+
 /// Only actual Markdown files with an OKF type are concepts. Reserved names
 /// and hidden paths are excluded by the caller before any parsing.
 pub(crate) fn decode(
@@ -612,6 +624,21 @@ mod tests {
         DateTime::parse_from_rfc3339("2026-12-19T00:00:00Z")
             .unwrap()
             .with_timezone(&Utc)
+    }
+    #[test]
+    fn index_hints_require_an_explicit_supported_version_and_a_safe_label() {
+        assert_eq!(
+            index_title(b"---\nokf_version: \"0.3\"\ntitle: Delivery history\n---\n").as_deref(),
+            Some("Delivery history")
+        );
+        for source in [
+            "---\ntitle: No version\n---\n",
+            "---\nokf_version: \"0.4\"\ntitle: Unknown version\n---\n",
+            "---\nokf_version: \"0.3\"\ntitle: \"bad\\nlabel\"\n---\n",
+            "---\nokf_version: \"0.3\"\ntitle: Unclosed",
+        ] {
+            assert_eq!(index_title(source.as_bytes()), None);
+        }
     }
     #[test]
     fn optional_metadata_and_unknown_fields_are_preserved() {

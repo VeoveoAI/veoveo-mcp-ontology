@@ -4,6 +4,8 @@
 mod artifact;
 #[path = "support/embedding.rs"]
 mod embedding;
+#[path = "support/repo.rs"]
+mod repo;
 #[path = "support/simulation.rs"]
 mod simulation;
 #[path = "support/world.rs"]
@@ -495,6 +497,86 @@ async fn file(
 async fn read(mesh: &testing::RunningMesh, uri: &str) -> Value {
     mesh.request("ontology", "resources/read", json!({"uri":uri}))
         .await
+}
+
+#[tokio::test]
+async fn browse_review_uses_repo_and_exact_lore_without_activating_a_publisher() {
+    veoveo_hub_sdk::tls::install().unwrap();
+    let native: Shared = Arc::default();
+    let mut mesh = TestMesh::bind().await;
+    let withdrawn = repo::serve(&mut mesh);
+    mesh.resource_catalog(|_| vec![]);
+    mesh.hub_route(
+        Router::new()
+            .route(
+                "/lore/repositories/{repository}/files/{selector}/{*path}",
+                get(file),
+            )
+            .with_state(native.clone()),
+    );
+    let calls = mesh.register(AUTHORIZATION.clone());
+    let domain = OntologyMcp::new(Hub::new(mesh.base()).unwrap()).unwrap();
+    mesh.serve(
+        testing::for_domain::<OntologyMcp>()
+            .calls(calls)
+            .handler(move || Hosted::new(domain.clone()))
+            .build(),
+    );
+    let mesh = mesh
+        .granting([
+            OntologyPermission::ConceptsRead.name(),
+            veoveo_mcp_repo::contract::RepoPermission::FilesRead.name(),
+        ])
+        .start();
+    let browse = |target: Value| mesh.call("ontology", "browse_review", json!({"target":target}));
+    let repos = json!({"kind":"repositories"});
+    let pushes = json!({"kind":"revisions","repository":P});
+    let list = browse(repos.clone()).await;
+    assert_eq!(
+        list["result"]["structuredContent"]["page"]["items"][0]["name"], "Warehouse · example",
+        "{list}"
+    );
+    let response = browse(pushes.clone()).await;
+    let row = &response["result"]["structuredContent"]["page"]["items"][0];
+    assert_eq!(
+        row,
+        &json!({"branch":"night-shift","revision":revision(),"message":"Review delivery","at":1234}),
+        "{response}"
+    );
+    assert!(native.lock().unwrap().reads.is_empty());
+    assert!(denied(
+        &browse(json!({"kind":"folders","selection":{"repository":P,"revision":"main","root":""}}))
+            .await
+    ));
+    let folders = json!({"kind":"folders","selection":selection()});
+    let index = json!({"kind":"index","selection":selection()});
+    let result = browse(folders.clone()).await;
+    assert_eq!(
+        result["result"]["structuredContent"]["page"]["items"],
+        json!([]),
+        "{result}"
+    );
+    let result = browse(index.clone()).await;
+    assert_eq!(
+        result["result"]["structuredContent"]["page"],
+        json!({"kind":"index","selection":selection(),"title":null})
+    );
+    native.lock().unwrap().wrong_listing = true;
+    assert!(denied(&browse(folders.clone()).await));
+    native.lock().unwrap().wrong_listing = false;
+    native.lock().unwrap().wrong_revision = true;
+    assert!(denied(&browse(index).await));
+    native.lock().unwrap().root_granted = false;
+    withdrawn.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(denied(&browse(folders).await));
+    assert!(denied(&browse(pushes).await));
+    let result = browse(repos).await;
+    assert_eq!(
+        result["result"]["structuredContent"]["page"]["items"],
+        json!([])
+    );
+    let uri = "ontology://domains?limit=50";
+    assert_eq!(contents(&read(&mesh, uri).await, uri)["items"], json!([]));
 }
 fn contents(answer: &Value, uri: &str) -> Value {
     let result = &answer["result"];

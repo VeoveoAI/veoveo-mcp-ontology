@@ -3658,11 +3658,25 @@ dependencies = [
  "veoveo-hub-ui",
  "veoveo-mcp-artifact",
  "veoveo-mcp-embedding",
+ "veoveo-mcp-repo",
  "veoveo-mcp-sim",
  "veoveo-ontology",
  "veoveo-skills",
  "veoveo-types",
  "yaml_serde",
+]
+
+[[package]]
+name = "veoveo-mcp-repo"
+version = "0.1.0"
+source = "git+https://github.com/VeoveoAI/veoveo-mcp-repo?rev=775f9ed873ea4ea54d8ace7921d2ae41f43151cd#775f9ed873ea4ea54d8ace7921d2ae41f43151cd"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+ "veoveo-hub-sdk",
+ "veoveo-skills",
+ "veoveo-types",
 ]
 
 [[package]]

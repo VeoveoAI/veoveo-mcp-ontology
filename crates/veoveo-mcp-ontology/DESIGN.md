@@ -580,9 +580,9 @@ The App initializes from a paged domain resource and presents the readable
 current publishers and their admitted definition hierarchy in one navigation
 pane. Collapse this pane behind a labeled browse control on narrow displays
 so the selected concept is immediately visible. Keep search and secondary
-review filters available in an expandable section. Select the first publisher on
-an initial page automatically, using the directory order, unless an explicit
-selection arrived. Keep navigation interactive while the selected bundle
+review filters available in an expandable section. Start a bare visit at
+Sources. An explicit host selection takes precedence.
+Keep navigation interactive while the selected bundle
 loads. Display its admitted named concepts, counts, and incomplete state
 before any definition is requested. Automatically open just the first
 Concept, or the first admitted record when no Concept is present. Manual
@@ -604,8 +604,10 @@ The App is read-only. Agents use the preparation and comparison tools and
 Lore's ordinary editing, review and publication workflow. Remove the App UI
 association from draft preparation. Do not ask a reader to type repository
 IDs, revisions, paths or native resource addresses, and do not provide an
-editing or preparation form. Open exact revision review from explicitly
-supplied supported host tool input, checking the resulting owner selection.
+editing or preparation form. Open exact revision review from supported
+host tool input, an explicit
+choice of a publisher's applied revision or the review picker below.
+Check the resulting owner selection on every route.
 A linked comparison may use its exact typed host input. Resolve a linked
 concept through the native operation and check the resulting readable record
 and bundle before displaying it. The current directory describes only selected
@@ -625,6 +627,39 @@ checked exact address. Loading an initial or restored location never pushes
 another entry. Returning to the empty location reopens current discovery.
 Bookmarks do not make an exact revision current or extend a grant. Hosts
 without the location bridge retain the authorized in-view neighbor history.
+
+### Finding sources on a first visit
+
+Show current publishers and readable repositories independently. The
+former come only from the selected MCPs. Use a bounded publisher title
+when supplied and keep the provider and root visible. The latter are
+places to look for a revision to review. Use the repository display
+title supplied by Repo. No title, directory, working branch or tag can
+make a definition current. Always offer review of the applied revision
+even when its current view has no stable definitions.
+
+Use one read-only `browse_review` tool. Its server adapter uses Repo's
+contract and delegated `repo.files.read` for names and a page of pushes
+in one repository. Do no history or file work on entry. After the reader
+selects an immutable push, use the same checked Lore reader as exact
+review for one folder at a time. Offer a direct review of that folder
+and look for OKF index hints in a bounded page of child folders. A hint
+is inert navigation text. Check index identity, size, version and title
+before showing it. Failed hints never remove folder navigation. No
+recursive crawl, default branch, fixed root, index requirement or
+persistent directory. Only `review_bundle` admits the selected bundle.
+The picker can be unavailable without disrupting exact reads or worlds.
+
+Filter the directory locally and offer a separate explicit search of
+current terms through the existing Knowledge tool. Reopen each hit at
+its checked serving identity. Keep scoped search within the selected
+bundle. Keep the directory, search, history, folder, definition and
+relationship requests independent. Apply a response only to its current
+selection. Replace pending content immediately on navigation. Withhold
+failed relationships independently of a successful record. Recheck the
+directory on return and while visible. Discard obsolete private labels,
+history, previews, terms and comparisons when their scope changes.
+Never infer complete absence from an empty publisher page.
 
 Keep the ordinary all-concepts view. A review queue filters only the
 summaries already admitted in the selected bundle. Group by authored

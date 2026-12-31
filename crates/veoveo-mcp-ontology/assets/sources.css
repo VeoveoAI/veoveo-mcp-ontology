@@ -1,0 +1,50 @@
+/* Source directory. The explorer keeps its own wider graph layout. */
+main:has(#directory:not([hidden])){max-width:1220px}
+#directory{margin:24px auto 0;line-height:1.5}
+.source-heading{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.source-heading :is(h2,h3),#directory p{margin:0}
+.source-heading h2,#picker h2{font-size:23px;letter-spacing:-.035em}
+.source-heading h3,#picker h3{font-size:16px;letter-spacing:-.02em}
+#source-list>section{margin-top:22px;border-top:1px solid var(--line);padding-top:18px}
+#source-list>section>.source-heading{margin-bottom:4px}
+#find-sources{display:flex;flex-wrap:wrap;gap:8px;flex:0 1 530px;margin:0;align-items:center}
+#find-sources input{flex:1 1 230px;padding:9px 12px;font-size:14px}
+#find-sources button,#directory .controls button,#sources-home,#review-applied,#back-folders,.review-folder{font-size:13px;line-height:1.4}
+#sources-home,#review-applied{color:var(--accent);background:var(--wash);border-color:color-mix(in srgb,var(--accent) 26%,var(--line))}
+.tile-grid,.push-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(272px,100%),1fr));gap:10px;margin-top:14px}
+.push-list{grid-template-columns:minmax(0,1fr)}
+.tile-grid:empty,.push-list:empty,.picker-nav:empty{display:none}
+.source-tile{display:grid;align-items:center;grid-template-columns:34px minmax(0,1fr) 12px;gap:12px;min-width:0;text-align:left;background:var(--bg);border-radius:10px;padding:15px 14px}
+.source-tile::after{content:"›";font-size:21px;line-height:1;color:var(--muted)}
+.tile-text{display:grid;gap:3px;overflow-wrap:anywhere}
+.tile-text strong{font-weight:600;line-height:1.4;font-size:14px}
+.tile-text .muted{font-size:12px}
+.source-icon{display:grid;width:34px;height:34px;place-items:center;border-radius:9px;background:var(--panel);color:var(--muted)}
+.source-icon::before{content:"";width:16px;height:12px;box-sizing:border-box;border:1.5px solid currentColor;border-radius:2px;box-shadow:0 -3px 0 -1px var(--panel),0 -4px 0 -1px currentColor}
+.publisher .source-icon,.term .source-icon,.revision .source-icon{background:color-mix(in srgb,var(--computation) 11%,var(--bg));color:var(--computation)}
+.term .source-icon,.revision .source-icon{background:color-mix(in srgb,var(--metric) 12%,var(--bg));color:var(--metric)}
+:is(.publisher,.term,.revision) .source-icon::before{width:8px;height:8px;border-radius:50%;box-shadow:-5px 6px 0 -2px currentColor,5px 6px 0 -2px currentColor;transform:translateY(-2px)}
+.revision .source-icon::before{box-shadow:0 -5px 0 -3px currentColor,0 5px 0 -3px currentColor;transform:none}
+.source-tile:hover .source-icon{color:var(--accent)}
+#picker{max-width:990px;margin:auto;overflow-wrap:anywhere}
+#picker .picker-nav{margin-bottom:20px}
+#picker p[role=status]:not(:empty){padding:22px 0}
+.picker-content{margin-top:18px}
+.picker-content>button{margin:14px 8px 0 0}
+.folder-box{position:relative;min-width:0;display:flex;align-items:stretch}
+.folder-box .source-tile{flex:1}
+.tile-grid .folder-box .source-tile{border-radius:10px 0 0 10px;grid-template-columns:34px minmax(0,1fr)}
+.tile-grid .folder-box .source-tile::after{display:none}
+.folder-box .review-folder{border-radius:0 10px 10px 0;color:var(--accent);padding:8px;border-left:0}
+#picker .folder-label{margin:22px 0 0}
+#directory .muted,.source-tile .muted{line-height:1.45}
+@media(max-width:740px){
+  #directory{margin-top:16px}
+  .header-controls{flex-wrap:wrap;justify-content:flex-end;flex-shrink:1;gap:5px}
+  #find-sources{flex-basis:100%}
+  #source-list>section{margin-top:16px;padding-top:14px}
+  .source-tile{padding:12px;gap:10px}
+  .tile-grid{margin-top:10px;gap:8px}
+  #find-sources input{font-size:16px;flex-basis:190px}
+}
+@media(pointer:coarse){#directory button,.header-controls button{min-height:44px}}

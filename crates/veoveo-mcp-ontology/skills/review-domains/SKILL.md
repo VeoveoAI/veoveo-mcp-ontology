@@ -7,6 +7,11 @@ description: Find and review publisher-owned knowledge at exact Lore revisions a
 
 Discover the real tools and their schemas from the MCP catalog. Begin with
 `ontology__list_domains` and open the selected domain's returned owner resource.
+For proposed or historical work, use `ontology__browse_review` to list
+readable repositories, then the chosen repository's revisions. Choose a
+push explicitly. List folders at that exact revision, starting at the
+empty root. An index title is a hint. A folder need not have an index.
+Neither browsing nor reviewing activates a publisher.
 An explicit repository, revision and bundle root can be opened with
 `ontology__review_bundle` even when it has not entered current discovery. Only
 stable definitions at a selected MCP's serving revision appear in

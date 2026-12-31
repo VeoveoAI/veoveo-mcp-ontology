@@ -43,6 +43,81 @@ pub struct Relationships;
 #[veoveo_hub_sdk::tool(provider=OntologyProvider,output=BundleView,name="review_bundle")]
 pub struct ReviewBundle(pub BundleSelection);
 
+/// Choose a review target without changing the serving composition.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[veoveo_hub_sdk::tool(provider=OntologyProvider,output=ReviewPage,name="browse_review")]
+pub struct BrowseReview {
+    pub target: ReviewTargetPage,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ReviewTargetPage {
+    Repositories {
+        #[serde(default)]
+        offset: u32,
+    },
+    Revisions {
+        repository: RepositoryId,
+        #[serde(default)]
+        cursor: Option<String>,
+    },
+    Folders {
+        selection: BundleSelection,
+        #[serde(default)]
+        offset: u32,
+    },
+    Index {
+        selection: BundleSelection,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, veoveo_hub_sdk::SingleOutput)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewPage {
+    pub page: ReviewEntries,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ReviewEntries {
+    Repositories {
+        items: Vec<ReviewRepository>,
+        next: Option<u32>,
+    },
+    Revisions {
+        repository: RepositoryId,
+        items: Vec<ReviewRevision>,
+        next: Option<String>,
+    },
+    Folders {
+        selection: BundleSelection,
+        items: Vec<BundleRoot>,
+        next: Option<u32>,
+    },
+    Index {
+        selection: BundleSelection,
+        title: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewRepository {
+    pub repository: RepositoryId,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewRevision {
+    pub revision: Revision,
+    pub branch: String,
+    pub message: String,
+    pub at: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[veoveo_hub_sdk::tool(provider=OntologyProvider,output=DomainSearchResults,name="search_domain")]

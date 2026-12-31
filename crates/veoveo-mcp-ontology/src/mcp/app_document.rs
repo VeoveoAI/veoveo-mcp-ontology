@@ -3,9 +3,16 @@ use veoveo_hub_sdk::apps::AppHtml;
 
 const DOCUMENT: &str = include_str!("../../assets/review.html");
 const SCRIPT_MARK: &str = "/*APP_SCRIPT*/";
+const SOURCES: &str = include_str!("../../assets/sources.js");
+const STYLE: &str = include_str!("../../assets/sources.css");
 
 pub(super) fn document() -> std::io::Result<AppHtml> {
-    AppHtml::new(DOCUMENT.replacen(SCRIPT_MARK, veoveo_hub_ui::APP_SCRIPT, 1))
+    AppHtml::new(
+        DOCUMENT
+            .replacen(SCRIPT_MARK, veoveo_hub_ui::APP_SCRIPT, 1)
+            .replacen("/*SOURCES_JS*/", SOURCES, 1)
+            .replacen("/*SOURCES_CSS*/", STYLE, 1),
+    )
 }
 
 #[cfg(test)]
