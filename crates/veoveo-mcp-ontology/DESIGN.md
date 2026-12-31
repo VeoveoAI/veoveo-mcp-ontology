@@ -49,11 +49,18 @@ delegated operation the server uses. Hub owns activation through the selected MC
 
 ## Finding a domain
 
+The [OKF declaration](src/contract/publication.rs) uses the SDK's authenticated
+fixed resource. The publisher explicitly gives a bundle root, including an
+empty path for the repository root. The typed decoder enforces the same
+revision, path and depth limits at setup and on the receiving side.
 Discover OKF definitions in authorized MCP resources. Require Hub's serving
 provenance for each authored root. A domain is addressed by repository and root.
 Preserve multiple independent roots. Refuse ambiguous bindings, read files at
 the exact serving revision and recheck the binding before returning a current
-result. No branch lookup or repository layout selects a domain.
+result. Keep each source's provider and deployment through the read. An
+unsupported or ambiguous declaration leaves that choice unresolved and
+discovery incomplete. Other readable domains remain usable. No branch
+lookup or repository layout selects a domain.
 
 An explicit repository, revision and root opens an authorized historical or proposed
 bundle for review. It cannot enter current discovery, search or the active composition.
@@ -641,15 +648,16 @@ without the location bridge retain the authorized in-view neighbor history.
 
 ### Finding sources on a first visit
 
-Show current publishers and readable repositories independently. The
-former come only from the selected MCPs. Use a bounded publisher title
-when supplied and keep the provider and root visible. The latter are
-places to look for a revision to review. Use the repository display
-title supplied by Repo. No title, directory, working branch or tag can
-make a definition current. Always offer review of the applied revision
-even when its current view has no stable definitions.
+Apply the [SDK composition contract](https://github.com/VeoveoAI/veoveo-hub-sdk/blob/main/crates/veoveo-hub-sdk/DESIGN.md#composing-providers)
+to the Sources page and agent discovery alike. The selected MCP declares
+the root. A bounded title labels that declaration. Keep the provider and
+root visible. Offer review of its applied revision even when every entry
+is a draft. An exact citation identifies one review target and gives no
+authority to enumerate others.
 
-Use one read-only `browse_review` tool. Its server adapter uses Repo's
+The App also lists readable repositories on Sources. This exposes a
+second path to undeclared roots and violates the discovery rule above.
+The read-only `browse_review` tool uses Repo's
 contract and delegated `repo.files.read` for names and a page of pushes
 in one repository. Do no history or file work on entry. After the reader
 selects an immutable push, use the same checked Lore reader as exact

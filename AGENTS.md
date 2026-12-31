@@ -4,6 +4,8 @@ These rules apply to this repository and to component repositories created from 
 crate's own rules are in
 [`crates/veoveo-mcp-ontology/AGENTS.md`](crates/veoveo-mcp-ontology/AGENTS.md).
 
+- Apply the [platform feature review](https://github.com/VeoveoAI/veoveo-docs/blob/main/AGENTS.md#feature-review)
+  before design changes.
 - The design is in [crates/veoveo-mcp-ontology/DESIGN.md](crates/veoveo-mcp-ontology/DESIGN.md). Change it in the
   same change as the code.
 - Use upstream runtimes such as PostgreSQL unmodified. Adapt through
