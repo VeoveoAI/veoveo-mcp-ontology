@@ -223,13 +223,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
       <p class="muted" id="publisher-status" role="status">Checking current publishers…</p>
       <div id="source-publishers" class="tile-grid"></div>
     </section>
-    <section class="source-section">
-      <div class="source-heading"><h3>Repositories to explore</h3><div class="controls" id="repository-paging"></div></div>
-      <p class="muted" id="repository-status" role="status">Checking repository access…</p>
-      <div id="source-repositories" class="tile-grid"></div>
-    </section>
   </div>
-  <section id="picker" hidden aria-label="Choose an exact revision for review"></section>
 </section>
 <div class="workspace" id="workspace" hidden>
 <aside id="browse-panel" class="browse-panel" aria-label="Browse ontology">
@@ -255,7 +249,6 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
     <p id="domain-state" class="muted" role="status">Reading the authorized publisher directory…</p>
     <details id="domain-technical" hidden><summary>Exact domain revision</summary><p id="domain-pin" class="uri"></p></details>
     <button id="review-applied" hidden>Review this revision</button>
-    <button id="back-folders" hidden>Browse revision</button>
   </div>
   <div id="empty-explorer" class="empty-state"><h3>Browse the current knowledge</h3><p class="muted">Select a publisher to see its readable definitions and their evidence.</p></div>
   <div id="retained-world" hidden>
@@ -328,7 +321,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
        const b=button(domain.label,()=>{setDrawer(false);openDomain(domain,{bookmark:true});});b.className="publisher-row";
        b.replaceChildren(node("strong",domain.label),node("span","Current domain"));publisherButtons.set(domain.owner,b);return b;
      }));
-     if(!domainRows.length)$("domains").append(node("p","No current domains on this page.","muted"));
+     if(!domainRows.length)$("domains").append(node("p",coverageIncomplete?"Discovery incomplete. Refresh to retry.":"No current domains on this page.","muted"));
    }
    for(const domain of domainRows){
      const b=publisherButtons.get(domain.owner),active=currentMode&&selectedDomain===domain.owner;
@@ -342,7 +335,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  }
  function clearSelection(){
    retryRead=null;
-   leaveDirectory();$("review-applied").hidden=true;$("back-folders").hidden=true;
+   leaveDirectory();$("review-applied").hidden=true;
    worldMode=false;retainedWorld=null;worldResolveEpoch++;$("retained-world").hidden=true;
    for(const id of ["world-summary","world-class","world-class-detail","world-participant-detail","world-scope","world-matches","world-relationship","world-facts"])$(id).replaceChildren();
    domainEpoch++;recordEpoch++;searchEpoch++;resetRecord();neighborHistory=[];bundle=null;bundleStatus="";selectedDomain=null;selectedUri=null;selectedPublisher=null;currentMode=false;loadingDomain=null;
@@ -359,19 +352,21 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      publisherButtons=new Map();$("domains").replaceChildren(node("p","Reading current publishers…","muted"));$("domain-count").textContent="";
      $("prev").disabled=true;$("next").disabled=true;renderPaging();
    }
-   const uri="ontology://domains?limit=50"+(cursor?"&cursor="+encodeURIComponent(cursor):"");
    try{
-     const answer=await read(uri);if(ticket!==pageEpoch)return;
+     const result=await call("discover_domains",{filters:{},limit:50,...(cursor?{cursor}:{})});
+     if(ticket!==pageEpoch)return;
+     if(typeof result?.incomplete!=="boolean")throw Error();
+     const answer=result.page;
      if(!Array.isArray(answer?.items)||answer.items.some(domain=>!object(domain)||typeof domain.label!=="string"||typeof domain.owner!=="string"||!domain.owner.startsWith("ontology://domains/")||typeof domain.domain!=="string"||typeof domain.scope!=="string")||new Set(answer.items.map(row=>row.owner)).size!==answer.items.length)throw Error();
      const next=typeof answer.nextCursor==="string"?answer.nextCursor:null;
-     if(background&&domainRows.length&&next===nextCursor&&JSON.stringify(domainRows)===JSON.stringify(answer.items))return;
+     if(background&&coverageIncomplete===result.incomplete&&domainRows.length&&next===nextCursor&&JSON.stringify(domainRows)===JSON.stringify(answer.items))return;
      if(background){resetTerms();publisherButtons=new Map();}
-     domainRows=answer.items;renderDomains();nextCursor=next;
+     coverageIncomplete=result.incomplete;domainRows=answer.items;renderDomains();nextCursor=next;
      $("next").disabled=!nextCursor;$("prev").disabled=!previous.length;renderPaging();$("status").textContent="";
      publisherCards();
    }catch{if(ticket===pageEpoch){domainRows=[];publisherButtons=new Map();nextCursor=null;$("next").disabled=true;
      $("domains").replaceChildren(node("p","The publisher directory could not be read.","muted"));$("domain-count").textContent="";$("prev").disabled=!previous.length;renderPaging();
-     publisherCards("Publisher directory unavailable. Retry or browse a repository.",true);}}
+     publisherCards("Publisher directory unavailable. Please retry.",true);}}
  }
  $("prev").addEventListener("click",()=>{cursor=previous.pop()??null;page();});
  $("next").addEventListener("click",()=>{if(nextCursor){previous.push(cursor);cursor=nextCursor;page();}});
@@ -410,11 +405,11 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
    })||new Set(value.concepts.map(row=>row.concept.resource)).size!==value.concepts.length)throw Error();
    bundle=value;bundleStatus=status;$("empty-explorer").hidden=true;$("review").hidden=false;$("concept-nav").hidden=false;$("domain-title").textContent=label;
    $("review-applied").hidden=!currentMode;
-   $("back-folders").hidden=currentMode;
    $("domain-pin").textContent=value.selection.revision+" · "+(value.selection.root||"/");$("domain-technical").hidden=false;$("domain-technical").open=false;
    renderBundleStatus();$("filter").value="";queueMode="all";renderQueueModes();$("queue-kind").value="";renderKinds();renderConcepts();renderDomains();
    showOverview();
    const first=value.concepts.find(row=>authoredKind(row)==="concept")??value.concepts[0];
+   if(!first&&currentMode)$("detail").append(button("Review this revision, including drafts",()=>$("review-applied").click()));
    if(auto&&first)openConcept(first.concept.resource,"initial",bookmark);
  }
  function showOverview(){
@@ -1227,8 +1222,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  async function openExact(selection,{auto=true,label="Linked exact revision",bookmark=false}={}){
    clearSelection();const ticket=domainEpoch;$("domain-title").textContent=label;$("domain-state").textContent="Reading the exact authorized revision…";
    emptyState("Loading definitions","Checking the linked revision under current access.","loading-block");
-   const folders=()=>pick({kind:"folders",selection:{...selection,root:folderParent(selection.root)},offset:0});
-   $("empty-explorer").append(button("Back to folders",folders));
+   $("empty-explorer").append(button("Back to sources",directoryHome));
    try{const answer=await call("review_bundle",selection);if(ticket!==domainEpoch)return false;
      if(!sameSelection(answer.selection,selection))throw Error();
      showBundle(answer,label,"Exact revision review",{auto,bookmark});return true;
@@ -1239,7 +1233,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      emptyState("Could not open this revision","Check access to the bundle and its sources, or try again.");
      const actions=node("div",undefined,"controls");
      retryRead=()=>openExact(selection,{label:"Exact revision",bookmark});
-     actions.append(button("Retry this revision",retryRead),button("Back to folders",folders));
+     actions.append(button("Retry this revision",retryRead),button("Back to sources",directoryHome));
      $("empty-explorer").append(actions);
      return false;
    }

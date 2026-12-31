@@ -618,8 +618,7 @@ Lore's ordinary editing, review and publication workflow. Remove the App UI
 association from draft preparation. Do not ask a reader to type repository
 IDs, revisions, paths or native resource addresses, and do not provide an
 editing or preparation form. Open exact revision review from supported
-host tool input, an explicit
-choice of a publisher's applied revision or the review picker below.
+host tool input or a choice of a publisher's applied revision.
 Check the resulting owner selection on every route.
 A linked comparison may use its exact typed host input. Resolve a linked
 concept through the native operation and check the resulting readable record
@@ -655,24 +654,18 @@ root visible. Offer review of its applied revision even when every entry
 is a draft. An exact citation identifies one review target and gives no
 authority to enumerate others.
 
-The App also lists readable repositories on Sources. This exposes a
-second path to undeclared roots and violates the discovery rule above.
-The read-only `browse_review` tool uses Repo's
-contract and delegated `repo.files.read` for names and a page of pushes
-in one repository. Do no history or file work on entry. After the reader
-selects an immutable push, use the same checked Lore reader as exact
-review for one folder at a time. Offer a direct review of that folder
-and look for OKF index hints in a bounded page of child folders. A hint
-is inert navigation text. Check index identity, size, version and title
-before showing it. Failed hints never remove folder navigation. No
-recursive crawl, default branch, fixed root, index requirement or
-persistent directory. Only `review_bundle` admits the selected bundle.
-The picker can be unavailable without disrupting exact reads or worlds.
+Use `discover_domains` for the progressive directory. It wraps the same
+typed page as `list_domains` with an incomplete flag. The strict collection
+and resource refuse partial results. Show healthy sources when an independent
+provider has yet to answer or supplies an invalid declaration. Withhold
+ambiguous owner addresses when several deployments claim the same repository
+and root. A constrained reader never follows a directory limit with a native
+repository search. Opening a citation cannot enumerate siblings or history.
 
 Filter the directory locally and offer a separate explicit search of
 current terms through the existing Knowledge tool. Reopen each hit at
 its checked serving identity. Keep scoped search within the selected
-bundle. Keep the directory, search, history, folder, definition and
+bundle. Keep the directory, search, definition and
 relationship requests independent. Apply a response only to its current
 selection. Replace pending content immediately on navigation. Withhold
 failed relationships independently of a successful record. Recheck the
@@ -680,11 +673,9 @@ directory on return and while visible. Discard obsolete private labels,
 history, previews, terms and comparisons when their scope changes.
 Never infer complete absence from an empty publisher page.
 
-Do not start a second history or folder read during a pending one.
 Apply a changed refresh page directly after checking its selection.
 After a failed exact review, clear the title and content. Offer a
-fresh read of that same immutable selection or a return to the folder
-picker, without requiring the reader to repeat discovery. Neither
+fresh read of that same immutable selection or a return to Sources. Neither
 action can substitute the current branch or reuse an old access check.
 If a definition fails after the list loads, clear the list, graph and
 evidence too. Retry the definition with its original URI and immutable

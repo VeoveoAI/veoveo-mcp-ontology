@@ -2,7 +2,6 @@
 //! request-local authorized bundle closure.
 mod app_document;
 mod declarations;
-mod discovery;
 mod reading;
 mod requirements;
 mod review;
@@ -61,7 +60,6 @@ pub fn force_setup() {
 static ROUTES: LazyLock<Routes<OntologyMcp>> = LazyLock::new(|| {
     Routes::builder(policy())
         .calls_hub()
-        .uses(veoveo_mcp_repo::contract::RepoPermission::FilesRead.name())
         .uses(veoveo_mcp_embedding::contract::EmbeddingPermission::EmbeddingsCreate.name())
         .uses(veoveo_mcp_artifact::contract::ArtifactPermission::ArtifactsRead.name())
         .uses(veoveo_mcp_sim::api::SimPermission::RunsRead.name())
@@ -70,6 +68,11 @@ static ROUTES: LazyLock<Routes<OntologyMcp>> = LazyLock::new(|| {
             "List caller-readable current ontology publishers.",
             policy(),
             reading::domains_tool,
+        )
+        .tool::<DiscoverDomains, _, _>(
+            "List current ontology publishers with coverage. When incomplete, use verified entries and retry before concluding absence.",
+            policy(),
+            reading::discover_domains,
         )
         .collection_resource::<ReadDomains, _, _>(
             Some(ReadDomains),
@@ -147,11 +150,6 @@ static ROUTES: LazyLock<Routes<OntologyMcp>> = LazyLock::new(|| {
                 .policy(policy())
                 .cache(ReadCache::NoStore),
         )
-        .tool::<BrowseReview, _, _>(
-            "Browse readable repositories, pushes and exact folders for explicit review. This never selects a current domain.",
-            policy(),
-            discovery::browse,
-        )
         .tool::<ReviewBundle, _, _>(
             "Open one exact repository revision and bundle root for review.",
             policy(),
@@ -195,7 +193,7 @@ static ROUTES: LazyLock<Routes<OntologyMcp>> = LazyLock::new(|| {
             &app(),
             &[
                 ListDomains::TOOL,
-                BrowseReview::TOOL,
+                DiscoverDomains::TOOL,
                 veoveo_hub_sdk::knowledge::TOOL,
                 ResolveConcept::TOOL,
                 Relationships::TOOL,

@@ -452,33 +452,49 @@ impl Reader {
         &self,
         require_complete: bool,
     ) -> Result<Vec<ActiveSource>, ReadError> {
-        use veoveo_hub_sdk::publication::Profile;
+        let (sources, incomplete) = self.publications().await?;
+        if require_complete && incomplete {
+            return Err(ReadError::Incomplete);
+        }
+        Ok(sources)
+    }
+
+    pub(crate) async fn publications(&self) -> Result<(Vec<ActiveSource>, bool), ReadError> {
         let listing = self
             .caller
             .delegated_resources()
             .await
             .map_err(|_| ReadError::Incomplete)?;
-        if require_complete && !listing.is_complete() {
-            return Err(ReadError::Incomplete);
-        }
-        let mut domains = Vec::new();
-        let mut seen = BTreeSet::new();
+        let mut incomplete = !listing.is_complete();
+        let mut domains = BTreeMap::new();
         for descriptor in &listing.items {
-            let Some((source, path)) = Profile::Okf.source(descriptor) else {
+            let (source, declaration) =
+                match veoveo_hub_sdk::publication::source::<crate::contract::Okf>(descriptor) {
+                    Ok(None) => continue,
+                    Ok(Some(pair)) => pair,
+                    Err(_) => {
+                        incomplete = true;
+                        continue;
+                    }
+                };
+            let (Ok(id), Ok(revision)) = (
+                RepositoryId::parse(source.repository.as_str()),
+                Revision::parse(source.revision),
+            ) else {
+                incomplete = true;
                 continue;
             };
-            if domains.len() >= MAX_DOMAINS {
-                return Err(ReadError::Bound);
+            let root = declaration.root;
+            let key = (id.clone(), root.clone());
+            // Keep a tombstone so a third declaration cannot revive an ambiguous address.
+            if let Some(previous) = domains.get_mut(&key) {
+                *previous = None;
+                incomplete = true;
+                continue;
             }
-            let id =
-                RepositoryId::parse(source.repository.as_str()).map_err(|_| ReadError::Invalid)?;
-            let root = BundleRoot::parse(path).map_err(|_| ReadError::Invalid)?;
-            if !seen.insert((id.clone(), root.clone()))
-                || source.branch.is_empty()
-                || source.branch.len() > 1000
-                || source.branch.chars().any(char::is_control)
-            {
-                return Err(ReadError::Invalid);
+            if domains.len() >= MAX_DOMAINS {
+                incomplete = true;
+                continue;
             }
             let origin = format!("{} · {}", source.server, root.as_str());
             let name = descriptor
@@ -487,17 +503,22 @@ impl Reader {
                 .map(str::trim)
                 .filter(|s| !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control))
                 .map_or_else(|| origin.clone(), |title| format!("{title} · {origin}"));
-            domains.push(ActiveSource {
+            let entry = ActiveSource {
                 id,
                 name,
                 server: source.server,
                 deployment: source.deployment,
                 branch: source.branch,
-                revision: Revision::parse(source.revision).map_err(|_| ReadError::Invalid)?,
+                revision,
                 root,
-            });
+            };
+            if !crate::identity::domain(self.origin(), &entry).is_ok_and(|d| d.validate().is_ok()) {
+                incomplete = true;
+                continue;
+            }
+            domains.insert(key, Some(entry));
         }
-        Ok(domains)
+        Ok((domains.into_values().flatten().collect(), incomplete))
     }
     pub(crate) async fn branch_tip(
         &self,

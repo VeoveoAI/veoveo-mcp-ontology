@@ -75,7 +75,7 @@ async fn domain_page(
     domain: &OntologyMcp,
     selection: &CollectionRequest<OntologyDomains>,
     context: &Context,
-) -> Result<DomainPage, McpError> {
+) -> Result<DiscoveredDomains, McpError> {
     let pager = Pager::<OntologyDomains>::new(
         cursor_scope(context)?,
         *selection.filters(),
@@ -85,30 +85,47 @@ async fn domain_page(
     )
     .map_err(paging)?;
     let reader = domain.reader(context)?;
-    let mut entries = reader
-        .domains()
-        .await
-        .map_err(error)?
+    let (sources, incomplete) = reader.publications().await.map_err(error)?;
+    let mut entries = sources
         .iter()
         .map(|row| identity::domain(reader.origin(), row))
         .collect::<Result<Vec<_>, _>>()
         .map_err(error)?;
     entries.sort_by_key(OntologyDomains::key);
-    pager.select(entries).map_err(paging)
+    Ok(DiscoveredDomains {
+        page: pager.select(entries).map_err(paging)?,
+        incomplete,
+    })
+}
+pub(super) async fn discover_domains(
+    domain: OntologyMcp,
+    read: DiscoverDomains,
+    context: Context,
+) -> Result<DiscoveredDomains, ToolError> {
+    Ok(domain_page(&domain, read.0.selection(), &context).await?)
+}
+fn complete(result: DiscoveredDomains) -> Result<DomainPage, McpError> {
+    if result.incomplete {
+        return Err(McpError::internal_error(
+            "Publisher discovery is incomplete. Use discover_domains for partial results.",
+            None,
+        ));
+    }
+    Ok(result.page)
 }
 pub(super) async fn domains_tool(
     domain: OntologyMcp,
     read: List<ListDomains>,
     context: Context,
 ) -> Result<DomainPage, McpError> {
-    domain_page(&domain, read.selection(), &context).await
+    complete(domain_page(&domain, read.selection(), &context).await?)
 }
 pub(super) async fn domains_resource(
     domain: OntologyMcp,
     read: ReadCollection<ReadDomains>,
     context: Context,
 ) -> Result<DomainPage, McpError> {
-    domain_page(&domain, read.selection(), &context).await
+    complete(domain_page(&domain, read.selection(), &context).await?)
 }
 
 async fn confirm(reader: &Reader, pins: &[ActiveSource], all: bool) -> Result<(), ReadError> {

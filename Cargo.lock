@@ -3545,7 +3545,7 @@ dependencies = [
  "url",
  "uuid",
  "veoveo-audit-contract",
- "veoveo-hub-sdk-macros 0.1.0 (git+https://github.com/VeoveoAI/veoveo-hub-sdk?rev=1c22c3bda133f0e6756fbaa01f1b6159d651bba8)",
+ "veoveo-hub-sdk-macros",
  "veoveo-jose",
  "veoveo-rhai",
  "veoveo-skills",
@@ -3558,42 +3558,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "veoveo-hub-sdk"
-version = "0.1.0"
-source = "git+https://github.com/VeoveoAI/veoveo-hub-sdk?rev=71dca3ed32e3e5e6631ceabc772e2dd49ba3f953#71dca3ed32e3e5e6631ceabc772e2dd49ba3f953"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "schemars",
- "secrecy",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.21",
- "url",
- "uuid",
- "veoveo-audit-contract",
- "veoveo-hub-sdk-macros 0.1.0 (git+https://github.com/VeoveoAI/veoveo-hub-sdk?rev=71dca3ed32e3e5e6631ceabc772e2dd49ba3f953)",
- "veoveo-rhai",
- "veoveo-skills",
- "veoveo-types",
- "veoveo-usage-contract",
-]
-
-[[package]]
 name = "veoveo-hub-sdk-macros"
 version = "0.1.0"
 source = "git+https://github.com/VeoveoAI/veoveo-hub-sdk?rev=1c22c3bda133f0e6756fbaa01f1b6159d651bba8#1c22c3bda133f0e6756fbaa01f1b6159d651bba8"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.6",
-]
-
-[[package]]
-name = "veoveo-hub-sdk-macros"
-version = "0.1.0"
-source = "git+https://github.com/VeoveoAI/veoveo-hub-sdk?rev=71dca3ed32e3e5e6631ceabc772e2dd49ba3f953#71dca3ed32e3e5e6631ceabc772e2dd49ba3f953"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3642,24 +3609,7 @@ dependencies = [
  "thiserror 2.0.21",
  "uuid",
  "veoveo-audit-contract",
- "veoveo-hub-sdk 0.1.0 (git+https://github.com/VeoveoAI/veoveo-hub-sdk?rev=1c22c3bda133f0e6756fbaa01f1b6159d651bba8)",
- "veoveo-skills",
- "veoveo-types",
-]
-
-[[package]]
-name = "veoveo-mcp-artifact"
-version = "0.1.0"
-source = "git+https://github.com/VeoveoAI/veoveo-mcp-artifact?rev=c759f66000b745270c6a8dd76f3a61b886baedde#c759f66000b745270c6a8dd76f3a61b886baedde"
-dependencies = [
- "chrono",
- "schemars",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "uuid",
- "veoveo-audit-contract",
- "veoveo-hub-sdk 0.1.0 (git+https://github.com/VeoveoAI/veoveo-hub-sdk?rev=71dca3ed32e3e5e6631ceabc772e2dd49ba3f953)",
+ "veoveo-hub-sdk",
  "veoveo-skills",
  "veoveo-types",
 ]
@@ -3674,7 +3624,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "uuid",
- "veoveo-hub-sdk 0.1.0 (git+https://github.com/VeoveoAI/veoveo-hub-sdk?rev=1c22c3bda133f0e6756fbaa01f1b6159d651bba8)",
+ "veoveo-hub-sdk",
  "veoveo-skills",
  "veoveo-types",
 ]
@@ -3704,11 +3654,10 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "veoveo-hub-sdk 0.1.0 (git+https://github.com/VeoveoAI/veoveo-hub-sdk?rev=1c22c3bda133f0e6756fbaa01f1b6159d651bba8)",
+ "veoveo-hub-sdk",
  "veoveo-hub-ui",
- "veoveo-mcp-artifact 0.1.0 (git+https://github.com/VeoveoAI/veoveo-mcp-artifact?rev=064d6377f41def3862081b8be51307d98fda4556)",
+ "veoveo-mcp-artifact",
  "veoveo-mcp-embedding",
- "veoveo-mcp-repo",
  "veoveo-mcp-sim",
  "veoveo-ontology",
  "veoveo-skills",
@@ -3717,22 +3666,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "veoveo-mcp-repo"
-version = "0.1.0"
-source = "git+https://github.com/VeoveoAI/veoveo-mcp-repo?rev=9b460e61b5206cb8aa171f4564e72d80e200f732#9b460e61b5206cb8aa171f4564e72d80e200f732"
-dependencies = [
- "schemars",
- "serde",
- "thiserror 2.0.21",
- "veoveo-hub-sdk 0.1.0 (git+https://github.com/VeoveoAI/veoveo-hub-sdk?rev=1c22c3bda133f0e6756fbaa01f1b6159d651bba8)",
- "veoveo-skills",
- "veoveo-types",
-]
-
-[[package]]
 name = "veoveo-mcp-sim"
 version = "0.1.0"
-source = "git+https://github.com/VeoveoAI/veoveo-mcp-sim?rev=9c6f6d371c4e54a0fd563e486bce3cea37d574cc#9c6f6d371c4e54a0fd563e486bce3cea37d574cc"
+source = "git+https://github.com/VeoveoAI/veoveo-mcp-sim?rev=0edea39cbe2f03d04788a46df4178e5f52c88132#0edea39cbe2f03d04788a46df4178e5f52c88132"
 dependencies = [
  "hex",
  "schemars",
@@ -3740,8 +3676,8 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "uuid",
- "veoveo-hub-sdk 0.1.0 (git+https://github.com/VeoveoAI/veoveo-hub-sdk?rev=71dca3ed32e3e5e6631ceabc772e2dd49ba3f953)",
- "veoveo-mcp-artifact 0.1.0 (git+https://github.com/VeoveoAI/veoveo-mcp-artifact?rev=c759f66000b745270c6a8dd76f3a61b886baedde)",
+ "veoveo-hub-sdk",
+ "veoveo-mcp-artifact",
  "veoveo-skills",
  "veoveo-types",
 ]
