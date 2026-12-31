@@ -35,6 +35,12 @@ revision against its lock file. The only service state it needs is the
 SDK's native registration key directory. The service has no domain
 database or persistent checkout of the publisher's files.
 
+Allow up to 45 seconds per registration request during startup so the
+Hub can commit the registration even when storage is busy after a build.
+Keep the SDK's regular deadline for maintenance. A startup failure still
+ends the process. Factory owns restart and the SDK owns credential reuse.
+This allowance does not change discovery, App or source read deadlines.
+
 The hosted service declares `ontology.concepts.read`. It reaches Lore
 through the Hub as the reader. When a request needs Embedding, Artifact
 or a measured event or run from Sim, use the corresponding typed client

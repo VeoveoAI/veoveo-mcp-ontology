@@ -1,9 +1,11 @@
 //! Registration with the Hub: the server's key, its declarations, and the client that
 //! resumes its native saved registration across process restarts.
+use std::time::Duration;
+
 use anyhow::{Context, Result};
 use veoveo_hub_sdk::registration::{
     ClientMetadata, RegistrationDeclaration,
-    client::{KeyDirectory, Registration, RegistrationClient},
+    client::{DEFAULT_REQUEST_TIMEOUT, KeyDirectory, Registration, RegistrationClient},
     statement::ServerKeyPair,
 };
 
@@ -52,7 +54,8 @@ pub(super) async fn register(
             .context("serving requires initial registration admission")?,
         key,
         metadata.clone(),
-    )?;
+    )?
+    .with_request_timeout(Duration::from_secs(45));
     let registration = client
         .resume_or_register(&keys)
         .await
@@ -62,7 +65,7 @@ pub(super) async fn register(
         .load_or_generate()
         .context("loading the server's registration key")?;
     Ok(Registered {
-        client,
+        client: client.with_request_timeout(DEFAULT_REQUEST_TIMEOUT),
         registration,
         metadata,
         key,
