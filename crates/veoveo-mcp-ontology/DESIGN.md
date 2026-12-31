@@ -679,6 +679,15 @@ selection. Recheck membership and require a current term to still be
 current. An explicit reviewer may also reopen just the revision list.
 Refresh in a failed view repeats the same checked read.
 
+The App runs in a scripts-only sandbox. Search, class lookup and claim
+comparison use local button activation and keyboard input. Validate the
+controls locally and never rely on native form submission. Keep the
+sandbox policy unchanged. When pressing a definition or a graph neighbor
+returns focus to the frame, let the click choose the definition to
+recheck. Verify its exact membership and current access before showing it.
+A cancelled gesture rechecks the previous selection. Returning from a
+hidden page rechecks immediately.
+
 Keep the ordinary all-concepts view. A review queue filters only the
 summaries already admitted in the selected bundle. Group by authored
 type, or select actual draft status, stale material or Feedback. The broad

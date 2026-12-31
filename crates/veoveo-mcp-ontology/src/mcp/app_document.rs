@@ -102,6 +102,25 @@ mod tests {
     }
 
     #[test]
+    fn sandbox_actions_do_not_depend_on_native_form_submission() {
+        let html = document().unwrap();
+        for id in [
+            "find-sources",
+            "search-form",
+            "world-resolve",
+            "claim-compare-form",
+        ] {
+            let (_, rest) = html
+                .as_str()
+                .split_once(&format!(r#"<form id="{id}""#))
+                .unwrap();
+            let (controls, _) = rest.split_once("</form>").unwrap();
+            assert!(controls.contains(r#"<button type="button""#), "{id}");
+            assert!(html.as_str().contains(&format!(r#"localAction("{id}","#)));
+        }
+    }
+
+    #[test]
     fn the_document_uses_the_shared_bridge_and_loads_nothing_else() {
         assert_eq!(DOCUMENT.matches(SCRIPT_MARK).count(), 1);
         assert!(!DOCUMENT.contains("postMessage"));

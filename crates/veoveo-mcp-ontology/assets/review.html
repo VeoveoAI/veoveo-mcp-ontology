@@ -212,7 +212,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
       <h2>Sources</h2>
       <form id="find-sources" role="search">
         <input type="search" id="source-filter" maxlength="512" aria-label="Filter this page or search current definitions" placeholder="Find a source or definition" autocomplete="off">
-        <button id="find-terms" disabled>Search current definitions</button>
+        <button type="button" id="find-terms" disabled>Search current definitions</button>
       </form>
     </div>
     <section id="term-section" hidden><div class="source-heading"><h3>Current definitions</h3><button id="close-terms">Close results</button></div>
@@ -244,7 +244,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
         <div id="queue-mode" class="collection-tabs" role="group" aria-label="Collection"></div>
         <select id="queue-kind" aria-label="Authored type"><option value="">All authored types</option></select>
       </div>
-      <details><summary>Search meaning in this revision</summary><form id="search-form"><label>Search definitions<input id="search-text" required autocomplete="off"></label><button>Search</button></form>
+      <details><summary>Search meaning in this revision</summary><form id="search-form"><label>Search definitions<input id="search-text" required autocomplete="off"></label><button type="button">Search</button></form>
         <p id="search-status" class="muted" role="status"></p><div id="matches" class="list"></div></details>
     </details>
     <div id="concepts" class="list"></div>
@@ -264,14 +264,14 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
       <label>Class<select id="world-class"></select></label>
       <div id="world-class-detail"></div><div id="world-participant-detail" aria-live="polite"></div>
       <details><summary>Find class by name</summary><form id="world-resolve"><label>Class name<input id="world-name" required autocomplete="off"></label>
-      <label>Declaring scope<select id="world-scope"><option value="">All scopes</option></select></label><button>Find class</button></form>
+      <label>Declaring scope<select id="world-scope"><option value="">All scopes</option></select></label><button type="button">Find class</button></form>
       <div id="world-matches" aria-live="polite"></div></details>
     </section><section class="subsection"><h3>Relationship facts</h3><label>Relationship<select id="world-relationship"></select></label><div id="world-facts"></div></section>
   </div>
   <div id="review" hidden><div class="detail">
     <div id="detail" aria-live="polite"></div>
     <details id="claim-review" class="subsection" hidden><summary id="claim-heading">Compare with another claim in this bundle</summary>
-      <form id="claim-compare-form"><label>Other readable claim<select id="claim-peer" required><option value="">Choose a claim</option></select></label><button id="claim-compare" disabled>Compare claims</button></form>
+      <form id="claim-compare-form"><label>Other readable claim<select id="claim-peer" required><option value="">Choose a claim</option></select></label><button type="button" id="claim-compare" disabled>Compare claims</button></form>
       <div id="claim-comparison" aria-live="polite"></div></details>
     <section id="linked-comparison" class="subsection" hidden><h2>Linked revision comparison</h2><div id="comparison" aria-live="polite"></div></section>
   </div></div>
@@ -294,6 +294,16 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  const button=(label,click)=>{const n=node("button",label);n.type="button";n.addEventListener("click",click);return n;};
  const read=uri=>veoveoApp.read(uri);
  const call=(name,args)=>veoveoApp.tool(name,args,125000);
+ // The host permits scripts but blocks browser form submission.
+ function localAction(id,run){
+   const form=$(id),action=form.querySelector('button[type="button"]');
+   action.addEventListener("click",()=>{if(form.reportValidity())void run();});
+   form.addEventListener("keydown",event=>{
+     if(event.key!=="Enter"||event.isComposing||event.target.tagName!=="INPUT")return;
+     event.preventDefault();if(!event.repeat)action.click();
+   });
+   form.addEventListener("submit",event=>event.preventDefault());
+ }
  /*SOURCES_JS*/
  function sameSelection(a,b){return object(a)&&object(b)&&a.repository===b.repository&&a.revision===b.revision&&a.root===b.root;}
  function conceptMember(value){
@@ -486,8 +496,8 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
    }));
    $("search-status").textContent=label+" · "+rows.length+" results";
  }
- $("search-form").addEventListener("submit",async event=>{
-   event.preventDefault();if(!bundle)return;
+ localAction("search-form",async()=>{
+   if(!bundle)return;
    const ticket=domainEpoch,queryTicket=++searchEpoch;
    $("matches").replaceChildren();$("search-status").textContent="Searching the selected revision…";
    try{
@@ -499,6 +509,11 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  });
  async function openConcept(uri,navigation="direct",bookmark=navigation==="direct"||navigation==="neighbor"){
    if(!bundle||!bundle.concepts.some(row=>row.concept.resource===uri))return;
+   if(returnPointer!==null&&departed&&!document.hidden){
+     returnPointer=null;departed=false;
+     page();
+     return openLinkedConcept(uri,undefined,currentMode,bundle.selection,bookmark);
+   }
    const predecessor=selectedUri;
    if(navigation==="neighbor"){
      if(selectedUri===uri)return;
@@ -569,6 +584,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      else nativeNavigate(uri,current,status);
    }):node("div");
    if(known)item.setAttribute("aria-label","Open "+info.label+" · "+info.type);
+   if(info.member)item.setAttribute("data-concept-uri",uri);
    item.className="graph-node graph-type-"+type;
    item.replaceChildren(typeGlyph(type,"graph-glyph"),node("strong",info.label),node("small",info.type));return item;
  }
@@ -955,8 +971,8 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  }
  $("world-class").addEventListener("change",selectWorldClass);
  $("world-relationship").addEventListener("change",selectWorldRelationship);
- $("world-resolve").addEventListener("submit",async event=>{
-   event.preventDefault();if(!retainedWorld)return;
+ localAction("world-resolve",async()=>{
+   if(!retainedWorld)return;
    const value=retainedWorld,ticket=++worldResolveEpoch,label=$("world-name").value.trim(),scope=$("world-scope").value;
    const current=()=>worldMode&&retainedWorld===value&&worldResolveEpoch===ticket;
    $("world-matches").replaceChildren(node("p","Resolving the retained class…","muted"));
@@ -1112,8 +1128,8 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
    renderBundleStatus();renderKinds();renderConcepts();$("claim-review").open=true;
    $("claim-comparison").replaceChildren(node("p","The comparison is unavailable. Refresh the bundle to recheck access.","muted"));
  }
- $("claim-compare-form").addEventListener("submit",async event=>{
-   event.preventDefault();if(!bundle||!selectedRecord)return;
+ localAction("claim-compare-form",async()=>{
+   if(!bundle||!selectedRecord)return;
    const view=bundle,previous=selectedRecord,subject=view.concepts.find(row=>row.concept.resource===selectedUri);
    const uri=$("claim-peer").value,peer=peerCandidates(visibleConcepts()).find(row=>row.concept.resource===uri);
    if(!subject||!peer){clearClaimComparison();$("claim-comparison").replaceChildren(node("p","Choose another visible claim.","muted"));return;}
@@ -1350,16 +1366,31 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      }
    }finally{rechecking=false;}
  }
- let hasFocused=document.hasFocus?.()===true,departed=document.hidden===true;
+ let hasFocused=document.hasFocus?.()===true,departed=document.hidden===true,returnPointer=null;
  function returnToView(){
    if(!departed||document.hidden)return;
    departed=false;
    if(refreshDirectory())return;
    page();if(worldMode)recheckWorld(true);else recheck();
  }
- window.addEventListener("blur",()=>{if(hasFocused)departed=true;});
- window.addEventListener("focus",()=>{hasFocused=true;returnToView();});
- document.addEventListener("visibilitychange",()=>{if(document.hidden)departed=true;else returnToView();});
+ // A focus change between pointerdown and click must not remove the target.
+ // The click reopens the target under fresh access. A miss rechecks the old view.
+ document.addEventListener("pointerdown",event=>{
+   if(departed&&event.isPrimary&&event.button===0&&event.target.closest?.("button[data-concept-uri]")){
+     returnPointer=event.pointerId;
+   }
+ },true);
+ function finishPointer(id){
+   if(returnPointer!==id)return;
+   returnPointer=null;returnToView();
+ }
+ document.addEventListener("pointerup",event=>{
+   if(returnPointer===event.pointerId)setTimeout(()=>finishPointer(event.pointerId),0);
+ },true);
+ document.addEventListener("pointercancel",event=>finishPointer(event.pointerId),true);
+ window.addEventListener("blur",()=>{returnPointer=null;if(hasFocused)departed=true;});
+ window.addEventListener("focus",()=>{hasFocused=true;if(returnPointer===null)returnToView();});
+ document.addEventListener("visibilitychange",()=>{returnPointer=null;if(document.hidden)departed=true;else returnToView();});
  window.setInterval?.(()=>recheckWorld(),60000);
  async function start(){
    try{await veoveoApp.connect("Ontology");initialized=true;$("status").textContent="";const context=pendingContext;pendingContext=null;if(context)restoreContext(context.args,true);else showDirectory();}

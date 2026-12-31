@@ -77,8 +77,7 @@ function filterSources(){
 }
 $("source-filter").addEventListener("input",()=>{resetTerms();filterSources();});
 $("close-terms").addEventListener("click",()=>{resetTerms();$("source-filter").focus();});
-$("find-sources").addEventListener("submit",async event=>{
-  event.preventDefault();
+localAction("find-sources",async()=>{
   const text=$("source-filter").value.trim();if(!initialized||!text)return;
   resetTerms();const ticket=termEpoch;$("term-section").hidden=false;
   $("term-status").textContent="Searching current definitions…";
