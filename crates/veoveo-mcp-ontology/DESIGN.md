@@ -673,6 +673,11 @@ After a failed exact review, clear the title and content. Offer a
 fresh read of that same immutable selection or a return to the folder
 picker, without requiring the reader to repeat discovery. Neither
 action can substitute the current branch or reuse an old access check.
+If a definition fails after the list loads, clear the list, graph and
+evidence too. Retry the definition with its original URI and immutable
+selection. Recheck membership and require a current term to still be
+current. An explicit reviewer may also reopen just the revision list.
+Refresh in a failed view repeats the same checked read.
 
 Keep the ordinary all-concepts view. A review queue filters only the
 summaries already admitted in the selected bundle. Group by authored

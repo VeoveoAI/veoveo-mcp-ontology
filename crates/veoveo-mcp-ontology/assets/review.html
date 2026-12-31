@@ -283,7 +283,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  const $=id=>document.getElementById(id);
  let domainEpoch=0,recordEpoch=0,searchEpoch=0,pageEpoch=0,edgeEpoch=0,initialized=false;
  let cursor=null,nextCursor=null,previous=[],bundle=null,bundleStatus="",selectedDomain=null,selectedUri=null;
- let currentMode=false,selectedPublisher=null,domainRows=[],rechecking=false,loadingDomain=null;
+ let currentMode=false,selectedPublisher=null,domainRows=[],rechecking=false,loadingDomain=null,retryRead=null;
  let publisherButtons=new Map(),pendingContext=null,drawerOpen=false,neighborHistory=[],locationWritable=true;
  let graphObserver=null,graphFrame=null;
  let locationEpoch=0,locationArgs={},locationDisplayedUri=null,ownedBookmark=null,locationPending=null;
@@ -331,6 +331,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
    const area=$("empty-explorer");area.hidden=false;area.className=cls;area.replaceChildren(node("h3",title),node("p",message,"muted"));
  }
  function clearSelection(){
+   retryRead=null;
    leaveDirectory();$("review-applied").hidden=true;$("back-folders").hidden=true;
    worldMode=false;retainedWorld=null;worldResolveEpoch++;$("retained-world").hidden=true;
    for(const id of ["world-summary","world-class","world-class-detail","world-participant-detail","world-scope","world-matches","world-relationship","world-facts"])$(id).replaceChildren();
@@ -364,7 +365,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  }
  $("prev").addEventListener("click",()=>{cursor=previous.pop()??null;page();});
  $("next").addEventListener("click",()=>{if(nextCursor){previous.push(cursor);cursor=nextCursor;page();}});
- $("refresh").addEventListener("click",()=>{if(!initialized)return;if(refreshDirectory())return;if(worldMode){recheckWorld(true);return;}if(bundle){recheck();return;}restoreContext(locationArgs,true);});
+ $("refresh").addEventListener("click",()=>{if(!initialized)return;if(retryRead){retryRead();return;}if(refreshDirectory())return;if(worldMode){recheckWorld(true);return;}if(bundle){recheck();return;}restoreContext(locationArgs,true);});
  function domainOwner(selection){
    if(!exactSelection(selection))throw Error();
    const key=btoa(String.fromCharCode(...new TextEncoder().encode(selection.root))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"")||"_";
@@ -520,7 +521,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      renderRecord(record,current);
      void relationshipPage(uri,current,null,[],firstPage);
      if(current()){if(bookmark)void writeBookmark(record,current,bookmark==="replace"?"replace":"push",navigation==="neighbor"?predecessor:null);else if(navigation==="initial"||navigation==="restore")markLocationDisplay(record);}
-   }catch{if(current())unavailable("The selected concept or a required source is unavailable.");}
+   }catch{if(current())definitionFailure(uri,undefined,currentMode,bundle.selection,bookmark);}
  }
  const predicates={"http://purl.org/dc/terms/references":"References","http://www.w3.org/ns/prov#wasDerivedFrom":"Derived from","http://purl.org/dc/terms/isReplacedBy":"Replaced by"};
  function nativeKind(uri){return uri.startsWith("ontology://concepts/")?"concept":uri.startsWith("sim://")||uri.startsWith("artifact://")?"evidence":uri.startsWith("ontology://sources/")?"source":"other";}
@@ -1233,10 +1234,23 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      $("domain-state").textContent="Exact revision review";
      emptyState("Could not open this revision","Check access to the bundle and its sources, or try again.");
      const actions=node("div",undefined,"controls");
-     actions.append(button("Retry this revision",()=>openExact(selection,{label:"Exact revision",bookmark})),button("Back to folders",folders));
+     retryRead=()=>openExact(selection,{label:"Exact revision",bookmark});
+     actions.append(button("Retry this revision",retryRead),button("Back to folders",folders));
      $("empty-explorer").append(actions);
      return false;
    }
+ }
+ function definitionFailure(uri,expected,currentOnly,selection,bookmark){
+   clearSelection();
+   $("domain-state").textContent=currentOnly?"Current definition":"Exact revision review";
+   emptyState("Could not open this definition","Check access to the definition and its sources, or try again.");
+   retryRead=()=>openLinkedConcept(uri,expected,currentOnly,selection,bookmark);
+   const actions=node("div",undefined,"controls");
+   actions.append(button("Retry this definition",retryRead));
+   if(!currentOnly&&exactSelection(selection)){
+     actions.append(button("Browse this revision",()=>openExact(selection,{auto:false,label:"Exact revision"})));
+   }
+   $("empty-explorer").append(actions);
  }
  async function openLinkedConcept(uri,expected,currentOnly=false,expectedSelection=null,bookmark=false){
    clearSelection();const ticket=domainEpoch;$("domain-title").textContent="Linked definition";
@@ -1259,7 +1273,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      selectedUri=uri;renderConcepts();const recordTicket=++recordEpoch,current=()=>ticket===domainEpoch&&recordTicket===recordEpoch&&selectedUri===uri;
      renderRecord(record,current);void relationshipPage(uri,current,null,[]);
      if(bookmark)void writeBookmark(record,current,"push",null);else markLocationDisplay(record);
-   }catch{if(ticket===domainEpoch)unavailable("The linked definition or its required sources are unavailable.");}
+   }catch{if(ticket===domainEpoch)definitionFailure(uri,expected,currentOnly,expectedSelection??nativeConceptParts(uri)?.selection,bookmark);}
  }
  async function linkedResolution(query){
    clearSelection();const ticket=domainEpoch;$("domain-title").textContent="Linked definition";emptyState("Resolving definition","Checking the linked term under current access.","loading-block");
