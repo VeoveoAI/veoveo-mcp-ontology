@@ -746,6 +746,25 @@ selection. Recheck membership and require a current term to still be
 current. An explicit reviewer may also reopen just the revision list.
 Refresh in a failed view repeats the same checked read.
 
+When browsing a current publisher, a definition click reads an immutable
+record. Before displaying it, call `resolve_concept` with the qualified
+term, domain and scope, omitting the revision. Require an exact match to
+the selected concept, including its resource and revision. Check the same
+membership for subsequent relationship pages and both claims in a
+comparison. A first relationship page already received when checking the
+definition can share that check. Never delay the definition for a graph.
+Keep exact review and its evidence on their explicit revision.
+
+Withdraw the provider after opening the current list, keeping the historical
+record readable. Before the next directory refresh, click the same term
+and a graph neighbor. A missing, ambiguous, changed or failed resolution
+clears the old selection and restarts publisher discovery from the first
+page. In a comparison, a refusal limited to the peer follows the
+independent peer rule below. An earlier response cannot clear or populate
+a newer selection.
+Check recovery, an independently readable exact review and late graph
+and comparison replies.
+
 The App runs in a scripts-only sandbox. Search, class lookup and claim
 comparison use local button activation and keyboard input. Validate the
 controls locally and never rely on native form submission. Keep the

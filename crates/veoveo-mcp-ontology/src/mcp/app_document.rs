@@ -228,6 +228,103 @@ const publisherCards=()=>cards.push(domainRows.map(x=>x.label));
         );
     }
 
+    #[test]
+    fn a_readable_exact_definition_cannot_replace_a_current_term() {
+        let section = |start: &str, end: &str| {
+            let (_, body) = DOCUMENT.split_once(start).unwrap();
+            format!("{start}{}", body.split_once(end).unwrap().0)
+        };
+        let script = [
+            section("async function openDomain(", "function showBundle("),
+            section("async function openConcept(", "const predicates="),
+            section("async function relationshipPage(", "function resetRecord("),
+            section("function definitionFailure(", "async function openLinkedConcept("),
+            section(r#"localAction("claim-compare-form","#, "function renderRecord("),
+            r#"
+const assert=require("node:assert/strict");
+const concept={domain:"domain",scope:"scope",term:"term",resource:"exact",revision:"one",label:"First",types:["concept"]};
+const other={...concept,term:"peer",resource:"peer",label:"Second"};
+const member={path:"one.md",concept},peer={path:"two.md",concept:other};
+const record={summary:member},otherRecord={summary:peer},selection={revision:"one"};
+const elements=new Map(),node=()=>({replaceChildren(){},append(){},value:"peer"});
+const $=id=>{if(!elements.has(id))elements.set(id,node());return elements.get(id)};
+const button=node,emptyState=()=>{},resetRecord=()=>{},renderConcepts=()=>{},stopGraph=()=>{};
+const exactRecord=()=>true,sourceReceipt=()=>true,conceptMember=()=>member,checkedClaim=()=>true;
+const sameSelectedClaim=()=>true,visibleConcepts=()=>[member,peer],peerCandidates=()=>[peer];
+const writeBookmark=()=>{},exactSelection=()=>true;
+function localAction(_,callback){localAction.compare=callback;}
+const compare=localAction.compare;
+let bundle,selectedRecord,selectedUri,currentMode,domainEpoch=0,recordEpoch=0,edgeEpoch=0,
+    claimEpoch=0,claimSubjectEpoch=0,returnPointer=null,neighborHistory=[],retryRead,
+    cursor,previous,nextCursor,refreshes=0,rendered=0,graphs=0,comparisons=0,withheld=0;
+const clearSelection=()=>{domainEpoch++;bundle=null;selectedRecord=null;currentMode=false;};
+const unavailable=clearSelection,page=()=>{refreshes++;assert.equal(cursor,null);assert.deepEqual(previous,[]);};
+const read=async uri=>uri==="exact"?record:otherRecord;
+const calls=[];
+let resolve=async term=>({status:"exact",concept:term==="term"?concept:other});
+const call=(name,args)=>{
+  calls.push({name,args});return resolve(args.selector.term);
+};
+const renderRecord=value=>{rendered++;selectedRecord=value;};
+const comparisonCard=()=>{comparisons++;return node();},withholdPeer=()=>{withheld++;};
+let edges=async()=>({items:[]});
+const readRelationshipPage=()=>edges();
+const relationshipMap=()=>({elements:[],attach(){graphs++;}});
+function start(active=true){
+  domainEpoch++;cursor="old";previous=["older"];currentMode=active;
+  bundle={selection,concepts:[member,peer]};selectedUri="exact";selectedRecord=record;
+}
+const tick=()=>new Promise(r=>setImmediate(r));
+(async()=>{
+  assert.equal(sameConcept({...concept,types:[null]},{...concept,types:[null]}),false);
+  start();
+  await openConcept("exact");
+  assert.deepEqual(calls[0],{name:"resolve_concept",args:{domain:"domain",scope:"scope",selector:{kind:"term",term:"term"}}});
+  assert.equal(rendered,1);
+  await tick();assert.equal(graphs,1);assert.equal(calls.length,1);
+  for(const answer of [{status:"missing"},{status:"ambiguous"},{status:"exact",concept:{...concept,revision:"two"}},
+      {status:"exact",concept:{...concept,scope:"other"}},null]){
+    start();selectedUri="peer";const before=refreshes;
+    resolve=async()=>{if(!answer)throw Error();return answer;};
+    await openConcept("exact","neighbor");
+    assert.equal(rendered,1);assert.equal(bundle,null);assert.equal(refreshes,before+1);
+  }
+  start(false);
+  const count=calls.length;
+  await openConcept("exact");await tick();
+  assert.equal(rendered,2);assert.equal(calls.length,count);
+  start();let release;
+  resolve=()=>new Promise(r=>release=r);
+  const late=openConcept("exact");await tick();
+  start(false);const next=bundle;release({status:"missing"});await late;
+  assert.equal(bundle,next);assert.equal(rendered,2);
+  start();const before=graphs;
+  resolve=async()=>({status:"exact",concept});
+  edges=()=>new Promise(r=>release=r);
+  await openConcept("exact");
+  assert.equal(rendered,3);
+  resolve=async()=>({status:"missing"});
+  release({items:[]});await tick();
+  assert.equal(graphs,before);assert.equal(bundle,null);
+  start();resolve=async term=>term==="term"?{status:"exact",concept}:{status:"missing"};
+  await compare();assert.equal(withheld,1);assert.ok(bundle);assert.equal(comparisons,0);
+  start();resolve=async()=>({status:"missing"});
+  await compare();assert.equal(bundle,null);assert.equal(comparisons,0);
+  start(false);await compare();assert.equal(comparisons,2);
+})().catch(error=>{console.error(error);process.exitCode=1});
+"#.into(),
+        ].join("\n");
+        let result = std::process::Command::new("node")
+            .args(["-e", &script])
+            .output()
+            .expect("run the App current definition test with Node");
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+
     // Inspect start-tag attributes. The inline script and style bodies are
     // raw text, so a property comparison or inert string there is not markup.
     fn has_resource_markup(html: &str) -> bool {

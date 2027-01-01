@@ -418,10 +418,13 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
    }catch{
      if(ticket!==domainEpoch)return;
      unavailable("This publisher is unavailable. Choose another publisher or refresh.");
-     cursor=null;previous=[];nextCursor=null;
-     void page();
+     restartPublishers();
    }
    finally{if(!background&&ticket===domainEpoch){loadingDomain=null;renderDomains();}}
+ }
+ function restartPublishers(){
+   cursor=null;previous=[];nextCursor=null;
+   void page();
  }
  function showBundle(value,label,status,{auto=true,bookmark=false}={}){
    if(!exactSelection(value.selection)||!Array.isArray(value.concepts)||typeof value.domain!=="string"||typeof value.scope!=="string"||value.concepts.some(row=>{
@@ -547,15 +550,29 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
    $("detail").replaceChildren(node("h2",member.concept.label,"detail-title"),node("p",member.kind+" · "+member.status,"muted"),node("p","Reading the exact definition and its sources…","loading-block"));
    try{
      const recordRead=read(uri);
-     const firstPage=readRelationshipPage(uri,null).catch(()=>null);
+     let edgesReady=false;
+     const firstPage=readRelationshipPage(uri,null).then(value=>{edgesReady=true;return value;},()=>null);
      const record=await recordRead;if(!current())return;
      if(record.summary?.concept?.resource!==uri||!exactRecord(record,bundle.selection,member.path)||!sourceReceipt(record.source))throw Error();
      conceptMember(record.summary.concept);
      if(!["kind","status","trust","freshness"].every(key=>record.summary[key]===member[key]))throw Error();
+     const includeEdges=edgesReady;
+     if(currentMode)await requireCurrent(member.concept);
+     if(!current())return;
      renderRecord(record,current);
-     void relationshipPage(uri,current,null,[],firstPage);
+     void relationshipPage(uri,current,null,[],firstPage,includeEdges);
      if(bookmark&&current())void writeBookmark(record,current);
    }catch{if(current())definitionFailure(uri,undefined,currentMode,bundle.selection,bookmark);}
+ }
+ async function requireCurrent(expected){
+   // A revision here would ask for historical resolution, even after withdrawal.
+   const {domain,scope,term}=expected;
+   const result=await call("resolve_concept",{domain,scope,selector:{kind:"term",term}});
+   if(result?.status!=="exact"||!sameConcept(result.concept,expected))throw Error();
+ }
+ function sameConcept(value,expected){
+   return ["resource","term","label","domain","scope","revision"].every(key=>typeof expected[key]==="string"&&value?.[key]===expected[key])
+     &&Array.isArray(value.types)&&value.types.length>0&&Array.isArray(expected.types)&&value.types.length===expected.types.length&&value.types.every((type,index)=>typeof type==="string"&&type===expected.types[index]);
  }
  const predicates={"http://purl.org/dc/terms/references":"References","http://www.w3.org/ns/prov#wasDerivedFrom":"Derived from","http://purl.org/dc/terms/isReplacedBy":"Replaced by"};
  function nativeKind(uri){return uri.startsWith("ontology://concepts/")?"concept":uri.startsWith("sim://")||uri.startsWith("artifact://")?"evidence":uri.startsWith("ontology://sources/")?"source":"other";}
@@ -743,7 +760,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
    }))throw Error();
    return page;
  }
- async function relationshipPage(uri,current,cursor,history,firstPage=null){
+ async function relationshipPage(uri,current,cursor,history,firstPage=null,confirmed=false){
    if(!current())return;stopGraph();const ticket=++edgeEpoch,target=$("edges"),controls=$("edge-controls");
    target.replaceChildren(node("p","Checking the directed relationships…","loading-block"));controls.replaceChildren();
    try{
@@ -751,6 +768,11 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      if(!current()||ticket!==edgeEpoch)return;
      if(!page)throw Error();
      const pageCurrent=()=>current()&&ticket===edgeEpoch;
+     if(currentMode&&!confirmed){
+       try{await requireCurrent(selectedRecord.summary.concept);}
+       catch{if(pageCurrent())definitionFailure(uri,undefined,true,bundle.selection,false);return;}
+       if(!pageCurrent())return;
+     }
      const map=relationshipMap(uri,page,pageCurrent);target.replaceChildren(...map.elements);map.attach();
      if(!page.items.length)target.append(node("p","No adjacent statements established on this page.","muted"));
      if(history.length)controls.append(button("Previous relationships",()=>{if(pageCurrent())relationshipPage(uri,current,history.at(-1),history.slice(0,-1));}));
@@ -1127,9 +1149,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  function checkedClaim(record,member,selection){
    if(!exactRecord(record,selection,member.path)||!sourceReceipt(record.source))return false;
    const summary=record.summary,concept=summary.concept,expected=member.concept;
-   if(!["resource","term","label","domain","scope","revision"].every(key=>concept[key]===expected[key])
-     ||!["kind","status","trust","freshness"].every(key=>summary[key]===member[key])
-     ||!Array.isArray(concept.types)||!concept.types.length||!Array.isArray(expected.types)||concept.types.length!==expected.types.length||!concept.types.every((value,index)=>typeof value==="string"&&value===expected.types[index]))return false;
+   if(!sameConcept(concept,expected)||!["kind","status","trust","freshness"].every(key=>summary[key]===member[key]))return false;
    if(!Array.isArray(record.sources)||record.sources.length>64||!record.sources.every(checkedCitation)||(record.describedResource!=null&&!checkedCitation(record.describedResource)))return false;
    const encoder=new TextEncoder();
    return encoder.encode(record.frontmatter).byteLength+encoder.encode(record.body).byteLength<=record.source.bytes;
@@ -1156,12 +1176,21 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
    const subjectCurrent=()=>subjectTicket===claimSubjectEpoch&&domainEpoch===domainTicket&&recordEpoch===recordTicket&&selectedRecord===previous&&selectedUri===subject.concept.resource;
    const current=()=>subjectCurrent()&&claimEpoch===ticket&&bundle===view&&$("claim-peer").value===uri;
    $("claim-comparison").replaceChildren(node("p","Reading both claims and their current evidence…","muted"));
+   const published=currentMode;
    const reopen=async member=>{
-     try{const record=await read(member.concept.resource);return checkedClaim(record,member,view.selection)?record:null;}
+     try{
+       const record=await read(member.concept.resource);
+       if(!subjectCurrent()||!checkedClaim(record,member,view.selection))return null;
+       if(published)await requireCurrent(member.concept);
+       return record;
+     }
      catch{return null;}
    };
    const selectedRead=reopen(subject).then(record=>{
-     if(subjectCurrent()&&(!record||!sameSelectedClaim(record,previous)))unavailable("The selected claim or its required evidence could not be established. Refresh the bundle.");
+     if(subjectCurrent()&&(!record||!sameSelectedClaim(record,previous))){
+       unavailable("The selected claim or its required evidence could not be established. Refresh the bundle.");
+       if(published)restartPublishers();
+     }
      return record;
    });
    const otherRead=reopen(peer).then(record=>{
@@ -1272,8 +1301,11 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  }
  function definitionFailure(uri,expected,currentOnly,selection,bookmark){
    clearSelection();
+   if(currentOnly)restartPublishers();
    $("domain-state").textContent=currentOnly?"Current definition":"Exact revision review";
-   emptyState("Could not open this definition","Check access to the definition and its sources, or try again.");
+   emptyState("Could not open this definition",currentOnly
+     ?"We couldn’t verify this definition with its current publisher. Choose a publisher or retry."
+     :"Check access to the definition and its sources, or try again.");
    retryRead=()=>openLinkedConcept(uri,expected,currentOnly,selection,bookmark);
    const actions=node("div",undefined,"controls");
    actions.append(button("Retry this definition",retryRead));
