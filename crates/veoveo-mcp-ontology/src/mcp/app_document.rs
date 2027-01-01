@@ -100,6 +100,7 @@ let publisherButtons=new Map();
         let page = function("let readingPage=", r#"$("prev").addEventListener"#);
         let open = function("async function openDomain(", "function showBundle(");
         let visible = function("let checkingBundle=", "window.setInterval");
+        let refresh = function(r#"$("refresh").addEventListener"#, "function domainOwner(");
         let test = r#"
 const assert=require("node:assert/strict");
 const old={owner:"ontology://domains/prior",label:"prior",scope:"prior",domain:"prior"};
@@ -118,7 +119,11 @@ const showBundle=value=>{bundle=value};
 const exact=[];
 const openExact=selection=>exact.push(selection);
 const unavailable=()=>{unavailableCount++;clearSelection()};
-const $=()=>({replaceChildren(){}});
+let refresh, retryRead=null, onSources=false;
+const $=()=>({replaceChildren(){},addEventListener(_,fn){refresh=fn}});
+const refreshDirectory=()=>{if(!onSources)return false;page();return true};
+const checks=[];
+const recheck=()=>checks.push("bundle"),recheckWorld=()=>checks.push("world");
 const object=o=>o!==null&&typeof o==="object";
 const resetTerms=()=>{},node=()=>{}, renderPaging=()=>{},renderDomains=()=>{},emptyState=()=>{};
 const publisherCards=()=>cards.push(domainRows.map(x=>x.label));
@@ -177,10 +182,43 @@ const publisherCards=()=>cards.push(domainRows.map(x=>x.label));
   await Promise.resolve();
   assert.deepEqual(domainRows,[fresh]);
   assert.equal(selectedPublisher,null);
+  // An explicit refresh supersedes the held page, even during an exact review.
+  installRefresh();
+  updates.length=0;
+  bundle=original;currentMode=false;
+  const prior=page(true);
+  refresh();
+  assert.deepEqual(checks,["bundle"]);
+  assert.equal(updates.length,2);
+  updates.pop().resolve({incomplete:false,page:{items:[fresh]}});
+  await Promise.resolve();
+  updates.pop().resolve({incomplete:false,page:{items:[old]}});
+  await prior;
+  assert.deepEqual(domainRows,[fresh]);
+  refresh();
+  updates.pop().resolve(null);
+  await Promise.resolve();
+  assert.deepEqual(domainRows,[]);
+  assert.equal(bundle,original);
+  retryRead=()=>checks.push("retry");refresh();
+  retryRead=null;bundle=null;worldMode=true;refresh();
+  assert.equal(updates.length,2);
+  updates.pop().resolve({incomplete:false,page:{items:[]}});
+  await Promise.resolve();
+  await recheckVisible();
+  assert.equal(updates.length,2);
+  worldMode=false;onSources=true;refresh();
+  assert.equal(updates.length,3);
+  assert.deepEqual(checks,["bundle","bundle","retry","world","world"]);
 })().catch(error=>{console.error(error);process.exitCode=1});
 "#;
         let result = std::process::Command::new("node")
-            .args(["-e", &format!("{page}\n{open}\n{visible}\n{test}")])
+            .args([
+                "-e",
+                &format!(
+                    "{page}\n{open}\n{visible}\nfunction installRefresh(){{{refresh}}}\n{test}"
+                ),
+            ])
             .output()
             .expect("run the App directory test with Node");
         assert!(

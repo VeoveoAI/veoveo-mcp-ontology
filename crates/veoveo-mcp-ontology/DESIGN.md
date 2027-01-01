@@ -720,6 +720,13 @@ A failed read from an older selection cannot interrupt navigation or
 discard a newer list. Check a held directory page across refusal and a
 late failure after the reader has moved on.
 
+Refresh checks the visible publisher page alongside an open definition,
+an exact review, a retry or a retained world. Start both requests without
+waiting for either reply. A refresh supersedes a pending directory read.
+On Sources, issue just one directory request. Verify that a delayed older
+page cannot restore a withdrawn choice and that a failed directory read
+does not erase an independently readable exact review.
+
 While visible, use the existing minute recheck for the admitted directory
 page and the selected bundle as well as retained worlds. These are
 independent reads through this App's own MCP. A directory page cannot

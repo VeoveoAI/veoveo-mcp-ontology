@@ -374,7 +374,14 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  }
  $("prev").addEventListener("click",()=>{cursor=previous.pop()??null;page();});
  $("next").addEventListener("click",()=>{if(nextCursor){previous.push(cursor);cursor=nextCursor;page();}});
- $("refresh").addEventListener("click",()=>{if(!initialized)return;if(retryRead){retryRead();return;}if(refreshDirectory())return;if(worldMode){recheckWorld(true);return;}if(bundle){recheck();return;}restoreContext(locationArgs,true);});
+ $("refresh").addEventListener("click",()=>{
+   if(!initialized||refreshDirectory())return;
+   if(retryRead)retryRead();
+   else if(worldMode)recheckWorld(true);
+   else if(bundle)recheck();
+   else{restoreContext(locationArgs,true);return;}
+   void page();
+ });
  function domainOwner(selection){
    if(!exactSelection(selection))throw Error();
    const key=btoa(String.fromCharCode(...new TextEncoder().encode(selection.root))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"")||"_";
@@ -1403,8 +1410,8 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  let checkingBundle=false;
  async function recheckVisible(){
    if(!initialized||document.hidden)return;
-   if(worldMode)return recheckWorld();
    void page(true);
+   if(worldMode)return recheckWorld();
    if(!bundle||rechecking||checkingBundle)return;
    checkingBundle=true;
    try{
