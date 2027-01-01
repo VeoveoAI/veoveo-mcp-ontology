@@ -62,6 +62,14 @@ unsupported or ambiguous declaration leaves that choice unresolved and
 discovery incomplete. Other readable domains remain usable. No branch
 lookup or repository layout selects a domain.
 
+Show the selected runner's link alongside the publisher and root in domain
+labels. Use the existing Hub resource route for display only. Recognize the
+link only when the provider scheme and the complete OKF address match the
+declaration. Other addresses retain the ordinary publisher label. Never look
+up repository names for discovery. Check two runners with identical root
+paths in distinct repositories, a direct publisher, a misleading URI and
+the same address conflict below. Neither a title nor a link selects data.
+
 Check two linked runners on different branches claiming the same repository
 and root in both arrival orders. A repeated claim cannot resolve the conflict.
 Other roots and publishers remain discoverable. Once a single binding remains,

@@ -298,6 +298,27 @@ impl<Key: Ord + Clone, Proof: Clone> PeerChecks<Key, Proof> {
     }
 }
 
+/// Presentation only. Hub prefixes a linked resource with the runner name.
+/// Compare the full remaining route so a direct root named "okf" cannot look linked.
+fn display_link(
+    uri: &str,
+    server: &veoveo_types::ServerSlug,
+    root: &BundleRoot,
+) -> Option<veoveo_hub_sdk::hub::LinkName> {
+    use veoveo_hub_sdk::{hub::LinkName, publication::Publication};
+
+    let parts = veoveo_types::ResourceUriParts::parse(uri).ok()?;
+    let mut path = parts.path_segments();
+    if parts.scheme() != server.as_str()
+        || parts.has_query()
+        || path.next().as_deref() != Some(crate::contract::Okf::AUTHORITY)
+        || !path.eq(root.as_str().split_terminator('/'))
+    {
+        return None;
+    }
+    LinkName::parse(parts.authority()).ok()
+}
+
 /// The platform's binding between a selected MCP and its native source.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -496,7 +517,15 @@ impl Reader {
                 incomplete = true;
                 continue;
             }
-            let origin = format!("{} · {}", source.server, root.as_str());
+            let publisher = match display_link(&descriptor.uri, &source.server, &root) {
+                Some(link) => format!("{} / {link}", source.server),
+                None => source.server.to_string(),
+            };
+            let origin = if root.as_str().is_empty() {
+                publisher
+            } else {
+                format!("{publisher} · {root}")
+            };
             let name = descriptor
                 .title
                 .as_deref()
@@ -795,6 +824,28 @@ async fn checked_file(response: Response, logical: SourceIdentity) -> Result<Fil
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_complete_linked_publication_route_supplies_a_display_name() {
+        let server = veoveo_types::ServerSlug::parse("fleet").unwrap();
+        let link = |uri, root| display_link(uri, &server, &BundleRoot::parse(root).unwrap());
+        assert_eq!(link("fleet://north/okf", "").unwrap().as_str(), "north");
+        assert_eq!(
+            link("fleet://okf/okf/a/b%20c", "a/b c").unwrap().as_str(),
+            "okf"
+        );
+        for uri in [
+            "fleet://okf/okf/data",
+            "other://north/okf/okf/data",
+            "fleet://north/okf/okf%2Fdata",
+            "fleet://north/okf/okf/data?x=1",
+            "fleet://not_a_link/okf/okf/data",
+            "fleet://north/okf/okf/other",
+        ] {
+            assert!(link(uri, "okf/data").is_none(), "{uri}");
+        }
+    }
+
     #[test]
     fn canonical_native_read_distinguishes_refusal_from_incomplete_verification() {
         use veoveo_hub_sdk::calls::CallContractError;

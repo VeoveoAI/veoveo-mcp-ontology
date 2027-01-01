@@ -515,8 +515,20 @@ async fn linked_runners_disagree_only_at_the_shared_domain_address() {
     let mesh = mesh
         .granting([OntologyPermission::ConceptsRead.name()])
         .start();
-    let first = row(P, ROOT, false);
-    let mut second = row(P, ROOT, true);
+    let linked = |id: &str, link: &str, moved: bool| {
+        let mut resource = row(id, ROOT, moved);
+        resource.uri = format!("fleet://{link}/okf/{ROOT}");
+        resource
+            .meta
+            .as_mut()
+            .unwrap()
+            .0
+            .get_mut("ai.veoveo/source")
+            .unwrap()["server"] = json!("fleet");
+        resource
+    };
+    let first = linked(P, "north", false);
+    let mut second = linked(P, "south", true);
     let source = second
         .meta
         .as_mut()
@@ -543,7 +555,7 @@ async fn linked_runners_disagree_only_at_the_shared_domain_address() {
         (vec![future], true),
         (vec![second], false),
     ] {
-        entries.extend([row(P, "other/root", false), row(Q, ROOT, false)]);
+        entries.extend([row(P, "other/root", false), linked(Q, "east", false)]);
         *catalog.lock().unwrap() = entries;
         let reply = mesh
             .call(
@@ -556,6 +568,22 @@ async fn linked_runners_disagree_only_at_the_shared_domain_address() {
         assert_eq!(result["incomplete"], incomplete, "{reply}");
         let items = result["page"]["items"].as_array().unwrap();
         assert_eq!(items.len(), if incomplete { 2 } else { 3 });
+        assert!(
+            items
+                .iter()
+                .any(|item| item["label"] == "fleet / east · knowledge")
+        );
+        assert!(
+            items
+                .iter()
+                .any(|item| item["label"] == "fleet · other/root")
+        );
+        if !incomplete {
+            assert!(
+                items.iter().any(|item| item["owner"] == disputed
+                    && item["label"] == "fleet / south · knowledge")
+            );
+        }
         assert!(
             items
                 .iter()
@@ -975,7 +1003,7 @@ async fn native_wait_allowance_preserves_browse_and_refuses_incomplete_global_ra
         assert!(!complete["result"]["structuredContent"]["hits"].as_array().unwrap().is_empty(),"{complete}");
         let reads = owner.lock().unwrap().reads.clone();
         assert_eq!(reads.len(), 4);
-        for phase in reads.chunks_exact(2) {
+        for phase in reads.as_chunks::<2>().0 {
             let mut distinct = phase.to_vec();
             distinct.sort_unstable();
             assert_eq!(distinct,[artifact::FIRST,artifact::SECOND]);
