@@ -691,9 +691,20 @@ ambiguous owner addresses when several deployments claim the same repository
 and root. A constrained reader never follows a directory limit with a native
 repository search. Opening a citation cannot enumerate siblings or history.
 
+Show incomplete coverage alongside the page count on Sources and in the
+publisher list beside an open definition. Filtering the page, including
+down to zero matches, preserves the warning. A complete directory reply
+clears it. Check the same readable publisher throughout these transitions.
+
 Filter the directory locally and offer a separate explicit search of
 current terms through the existing Knowledge tool. Reopen each hit at
-its checked serving identity. Keep scoped search within the selected
+its checked serving identity. A directory entry identifies a scope. It
+cannot renew a search result because the revision and readable records
+can change while the directory stays identical. After a minute, clear
+the results of a completed global search and keep the query available
+for an explicit repeat. Never request embeddings on a timer. Verify that
+an earlier reply or timer cannot replace or clear a newer search.
+Keep scoped search within the selected
 bundle. Keep the directory, search, definition and
 relationship requests independent. Apply a response only to its current
 selection. Replace pending content immediately on navigation. Withhold

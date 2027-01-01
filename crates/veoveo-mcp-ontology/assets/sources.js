@@ -1,4 +1,5 @@
-let termEpoch=0,coverageIncomplete=false;
+const recheckMs=60000;
+let termEpoch=0,termExpiry=null,coverageIncomplete=false;
 function tile(title,description,kind,activate){
   const b=button("",activate);b.className="source-tile "+kind;
   const icon=node("span",undefined,"source-icon");icon.setAttribute("aria-hidden","true");
@@ -7,6 +8,7 @@ function tile(title,description,kind,activate){
   b.append(icon,body);return b;
 }
 function resetTerms(){
+  clearTimeout(termExpiry);termExpiry=null;
   termEpoch++;$("term-section").hidden=true;$("term-hits").replaceChildren();$("term-status").textContent="";
 }
 function displayDirectory(active){
@@ -44,19 +46,19 @@ $("sources-home").addEventListener("click",directoryHome);
 $("review-applied").addEventListener("click",()=>{
   if(bundle&&currentMode)openExact(bundle.selection,{label:selectedPublisher.label,bookmark:true});
 });
-function filterCards(id,status,countLabel){
-  const cards=$(id).children;if(!cards.length)return;
+function publisherCount(text){
+  return coverageIncomplete?[text,"Discovery incomplete"].filter(Boolean).join(" · "):text;
+}
+function filterSources(){
+  const cards=$("source-publishers").children;
+  $("find-terms").disabled=!$("source-filter").value.trim()||!initialized;
+  if(!cards.length)return;
   const q=$("source-filter").value.trim().toLowerCase();
   let visible=0;
   for(const b of cards){
     b.hidden=!b.textContent.toLowerCase().includes(q);if(!b.hidden)visible++;
   }
-  $(status).textContent=q?visible+" of "+cards.length+" on this page":countLabel;
-}
-function filterSources(){
-  const count=$("source-publishers").children.length;
-  filterCards("source-publishers","publisher-status",count+" on this page · Selected providers");
-  $("find-terms").disabled=!$("source-filter").value.trim()||!initialized;
+  $("publisher-status").textContent=publisherCount(q?visible+" of "+cards.length+" on this page":cards.length+" on this page · Selected providers");
 }
 $("source-filter").addEventListener("input",()=>{resetTerms();filterSources();});
 $("close-terms").addEventListener("click",()=>{resetTerms();$("source-filter").focus();});
@@ -80,6 +82,12 @@ localAction("find-sources",async()=>{
     }
     $("term-hits").replaceChildren(...[...groups.values()].flat());
     $("term-status").textContent=reply.hits.length?reply.hits.length+" results across "+groups.size+" sources":"No current matches. Drafts are searchable inside an exact review.";
+    // An unchanged directory cannot confirm a ranked snapshot. Only the reader repeats a search.
+    termExpiry=setTimeout(()=>{
+      if(ticket!==termEpoch)return;
+      $("term-hits").replaceChildren();
+      $("term-status").textContent="Search again to check current definitions.";
+    },recheckMs);
   }catch{if(ticket===termEpoch)$("term-status").textContent="Current search unavailable or incomplete. Choose a source to continue.";}
 });
 function publisherCards(message="",failed=false){
@@ -93,8 +101,5 @@ function publisherCards(message="",failed=false){
   $("source-publishers").replaceChildren(...domainRows.map(domain=>
     tile(domain.label,"Explore current definitions","publisher",()=>openDomain(domain,{bookmark:true}))));
   filterSources();
-  if(coverageIncomplete&&!message){
-    if(domainRows.length)$("publisher-status").textContent+=" · Discovery incomplete";
-    nav.append(button("Retry discovery",()=>page()));
-  }
+  if(coverageIncomplete&&!message)nav.append(button("Retry discovery",()=>page()));
 }

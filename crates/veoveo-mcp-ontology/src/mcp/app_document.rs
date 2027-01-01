@@ -20,6 +20,76 @@ mod tests {
     use super::*;
 
     #[test]
+    fn directory_filters_keep_coverage_and_cannot_renew_current_hits() {
+        let (_, directory) = DOCUMENT.split_once("function renderDomains()").unwrap();
+        let (render, _) = directory.split_once("function emptyState(").unwrap();
+        let setup = r#"
+const assert=require("node:assert/strict");
+const elements=new Map(),actions={},calls=[],timers=new Map();
+const node=(_,text="")=>({
+  textContent:text,children:[],value:"",addEventListener(){},setAttribute(){},
+  append(...nodes){this.children.push(...nodes);for(const n of nodes)this.textContent+=n.textContent;},
+  replaceChildren(...nodes){this.textContent="";this.children=[];this.append(...nodes);}
+});
+const $=id=>{if(!elements.has(id))elements.set(id,node());return elements.get(id)};
+const button=()=>node(), localAction=(id,fn)=>actions[id]=fn;
+const call=(name,args)=>new Promise(resolve=>calls.push({name,args,resolve}));
+const setTimeout=(fn,ms)=>{timers.set(fn,ms);return fn},clearTimeout=id=>timers.delete(id);
+const domainRows=[{owner:"ontology://domains/one",label:"First"}],previous=[];
+const domainOwner=()=>domainRows[0].owner;
+const nativeConceptParts=()=>({selection:{revision:"candidate"}});
+const initialized=true,nextCursor=null,currentMode=false;
+let publisherButtons=new Map();
+"#;
+        let checks = r#"
+(async()=>{
+  coverageIncomplete=true;publisherCards();renderDomains();
+  for(const q of ["fir","other",""]){
+    $("source-filter").value=q;filterSources();
+    assert.match($("publisher-status").textContent,/Discovery incomplete/);
+    assert.equal($("source-publishers").children[0].hidden,q==="other");
+  }
+  assert.match($("domain-count").textContent,/Discovery incomplete/);
+  coverageIncomplete=false;publisherCards();renderDomains();
+  for(const id of ["publisher-status","domain-count"])
+    assert.doesNotMatch($(id).textContent,/incomplete/);
+  assert.equal(calls.length,0);
+
+  $("source-filter").value="first";
+  const search=actions["find-sources"];
+  const answer=title=>({hits:[{title,collection:"ontology.concepts",uri:"test"}]});
+  const pending=search(),latest=search();
+  calls[1].resolve(answer("Latest"));await latest;
+  calls[0].resolve(answer("Stale"));await pending;
+  assert.match($("term-hits").textContent,/Latest/);
+  const [expire,ms]=[...timers][0];assert.equal(ms,60000);
+  const again=search();
+  calls[2].resolve(answer("Replacement"));await again;
+  expire();
+  assert.match($("term-hits").textContent,/Replacement/);
+  assert.equal(timers.size,1);
+  publisherCards();
+  [...timers.keys()][0]();
+  assert.equal($("term-hits").children.length,0);
+  assert.match($("term-status").textContent,/again/);
+  assert.equal($("source-filter").value,"first");
+  assert.equal(calls.length,3);
+  assert.ok(calls.every(c=>c.name==="search_knowledge"));
+})().catch(error=>{console.error(error);process.exitCode=1});
+"#;
+        let script = format!("{setup}\n{SOURCES}\nfunction renderDomains(){render}\n{checks}");
+        let result = std::process::Command::new("node")
+            .args(["-e", &script])
+            .output()
+            .expect("run the Sources App test with Node");
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+
+    #[test]
     fn a_refused_publisher_clears_the_directory_and_fences_late_replies() {
         // Run the App functions against a held MCP directory and a refused read.
         let function = |name: &str, until: &str| {

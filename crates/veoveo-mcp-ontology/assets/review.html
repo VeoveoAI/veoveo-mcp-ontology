@@ -328,7 +328,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      b.setAttribute("aria-current",String(active));
      b.children[1].textContent=active&&bundle?bundle.concepts.length+" readable definitions":active&&loadingDomain?"Reading definitions…":"Current domain";
    }
-   $("domain-count").textContent=domainRows.length>1?domainRows.length+" domains":"";
+   $("domain-count").textContent=domainRows.length?publisherCount(domainRows.length>1?domainRows.length+" domains":""):"";
  }
  function emptyState(title,message,cls="empty-state"){
    const area=$("empty-explorer");area.hidden=false;area.className=cls;area.replaceChildren(node("h3",title),node("p",message,"muted"));
@@ -1413,7 +1413,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      else await openExact(bundle.selection,options);
    }finally{checkingBundle=false;}
  }
- window.setInterval?.(recheckVisible,60000);
+ window.setInterval?.(recheckVisible,recheckMs);
  async function start(){
    try{await veoveoApp.connect("Ontology");initialized=true;$("status").textContent="";const context=pendingContext;pendingContext=null;if(context)restoreContext(context.args,true);else showDirectory();}
    catch{$("status").textContent="The review App could not connect to its host.";}
