@@ -235,6 +235,7 @@ const publisherCards=()=>cards.push(domainRows.map(x=>x.label));
             format!("{start}{}", body.split_once(end).unwrap().0)
         };
         let script = [
+            section(r#"$("refresh").addEventListener"#, "function domainOwner("),
             section("async function openDomain(", "function showBundle("),
             section("async function openConcept(", "const predicates="),
             section("async function relationshipPage(", "function resetRecord("),
@@ -247,8 +248,15 @@ const other={...concept,term:"peer",resource:"peer",label:"Second"};
 const member={path:"one.md",concept},peer={path:"two.md",concept:other};
 const record={summary:member},otherRecord={summary:peer},selection={revision:"one"};
 const elements=new Map(),node=()=>({replaceChildren(){},append(){},value:"peer"});
-const $=id=>{if(!elements.has(id))elements.set(id,node());return elements.get(id)};
-const button=node,emptyState=()=>{},resetRecord=()=>{},renderConcepts=()=>{},stopGraph=()=>{};
+function $(id){
+  if(id==="refresh")return {addEventListener(){}};
+  if(!elements.has(id))elements.set(id,node());return elements.get(id);
+}
+const initialized=true,refreshDirectory=()=>false,reopened=[];
+const openLinkedConcept=(...args)=>{reopened.push(args);return new Promise(()=>{});};
+let retryButton;
+const button=(label,action)=>{if(label==="Retry this definition")retryButton=action;return node();};
+const emptyState=()=>{},resetRecord=()=>{},renderConcepts=()=>{},stopGraph=()=>{};
 const exactRecord=()=>true,sourceReceipt=()=>true,conceptMember=()=>member,checkedClaim=()=>true;
 const sameSelectedClaim=()=>true,visibleConcepts=()=>[member,peer],peerCandidates=()=>[peer];
 const writeBookmark=()=>{},exactSelection=()=>true;
@@ -288,6 +296,9 @@ const tick=()=>new Promise(r=>setImmediate(r));
     resolve=async()=>{if(!answer)throw Error();return answer;};
     await openConcept("exact","neighbor");
     assert.equal(rendered,1);assert.equal(bundle,null);assert.equal(refreshes,before+1);
+    retryButton();
+    assert.deepEqual(reopened.pop(),["exact",undefined,true,selection,true]);
+    assert.equal(refreshes,before+2,"retry must refresh the directory while the definition is pending");
   }
   start(false);
   const count=calls.length;

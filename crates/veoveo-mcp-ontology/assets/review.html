@@ -374,14 +374,15 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  }
  $("prev").addEventListener("click",()=>{cursor=previous.pop()??null;page();});
  $("next").addEventListener("click",()=>{if(nextCursor){previous.push(cursor);cursor=nextCursor;page();}});
- $("refresh").addEventListener("click",()=>{
+ $("refresh").addEventListener("click",refreshView);
+ function refreshView(){
    if(!initialized||refreshDirectory())return;
    if(retryRead)retryRead();
    else if(worldMode)recheckWorld(true);
    else if(bundle)recheck();
    else{restoreContext(locationArgs,true);return;}
    void page();
- });
+ }
  function domainOwner(selection){
    if(!exactSelection(selection))throw Error();
    const key=btoa(String.fromCharCode(...new TextEncoder().encode(selection.root))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"")||"_";
@@ -1294,7 +1295,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      emptyState("Could not open this revision","Check access to the bundle and its sources, or try again.");
      const actions=node("div",undefined,"controls");
      retryRead=()=>openExact(selection,{label:"Exact revision",bookmark});
-     actions.append(button("Retry this revision",retryRead),button("Back to sources",directoryHome));
+     actions.append(button("Retry this revision",refreshView),button("Back to sources",directoryHome));
      $("empty-explorer").append(actions);
      return false;
    }
@@ -1308,7 +1309,7 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      :"Check access to the definition and its sources, or try again.");
    retryRead=()=>openLinkedConcept(uri,expected,currentOnly,selection,bookmark);
    const actions=node("div",undefined,"controls");
-   actions.append(button("Retry this definition",retryRead));
+   actions.append(button("Retry this definition",refreshView));
    if(!currentOnly&&exactSelection(selection)){
      actions.append(button("Browse this revision",()=>openExact(selection,{auto:false,label:"Exact revision"})));
    }

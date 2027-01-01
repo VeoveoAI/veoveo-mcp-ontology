@@ -744,7 +744,11 @@ If a definition fails after the list loads, clear the list, graph and
 evidence too. Retry the definition with its original URI and immutable
 selection. Recheck membership and require a current term to still be
 current. An explicit reviewer may also reopen just the revision list.
-Refresh in a failed view repeats the same checked read.
+Refresh and the inline retry buttons in a failed view repeat the same
+checked read alongside a fresh directory request. Restore the publisher
+and retry before the scheduled check. Its row can return without
+waiting for the definition, and the definition can reopen even if the
+directory is unavailable.
 
 When browsing a current publisher, a definition click reads an immutable
 record. Before displaying it, call `resolve_concept` with the qualified
