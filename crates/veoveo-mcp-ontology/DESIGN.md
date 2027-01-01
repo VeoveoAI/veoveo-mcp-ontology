@@ -690,7 +690,16 @@ A failed read from an older selection cannot interrupt navigation or
 discard a newer list. Check a held directory page across refusal and a
 late failure after the reader has moved on.
 
+While visible, use the existing minute recheck for the admitted directory
+page and the selected bundle as well as retained worlds. These are
+independent reads through this App's own MCP. A directory page cannot
+authorize a bundle, and a missing row on one page cannot revoke it.
+Recheck a current domain at its owner URI and an exact review only at
+its immutable selection. Skip overlapping background work. Check that
+an unchanged answer leaves focus, filters and the open definition intact.
 Apply a changed refresh page directly after checking its selection.
+Verify an idle withdrawal and return, refusal of an exact read and a late
+answer after navigation. A returning choice requires an explicit selection.
 After a failed exact review, clear the title and content. Offer a
 fresh read of that same immutable selection or a return to Sources. Neither
 action can substitute the current branch or reuse an old access check.

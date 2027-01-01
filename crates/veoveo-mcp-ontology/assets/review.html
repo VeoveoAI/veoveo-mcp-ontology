@@ -345,7 +345,10 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
    $("search-status").textContent="";$("domain-state").textContent="Choose a current publisher to explore its definitions.";
    emptyState("Browse knowledge","Select a publisher to see its readable definitions and supporting evidence.");renderDomains();
  }
+ let readingPage=false;
  async function page(background=false){
+   if(background&&readingPage)return;
+   readingPage=true;
    const ticket=++pageEpoch;
    if(!background){
      domainRows=[];publisherCards("Checking current publishers…");
@@ -364,9 +367,10 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      coverageIncomplete=result.incomplete;domainRows=answer.items;renderDomains();nextCursor=next;
      $("next").disabled=!nextCursor;$("prev").disabled=!previous.length;renderPaging();$("status").textContent="";
      publisherCards();
-   }catch{if(ticket===pageEpoch){domainRows=[];publisherButtons=new Map();nextCursor=null;$("next").disabled=true;
+   }catch{if(ticket===pageEpoch){resetTerms();domainRows=[];publisherButtons=new Map();nextCursor=null;$("next").disabled=true;
      $("domains").replaceChildren(node("p","The publisher directory could not be read.","muted"));$("domain-count").textContent="";$("prev").disabled=!previous.length;renderPaging();
      publisherCards("Publisher directory unavailable. Please retry.",true);}}
+   finally{if(ticket===pageEpoch)readingPage=false;}
  }
  $("prev").addEventListener("click",()=>{cursor=previous.pop()??null;page();});
  $("next").addEventListener("click",()=>{if(nextCursor){previous.push(cursor);cursor=nextCursor;page();}});
@@ -386,22 +390,31 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
       expectedSelection&&!sameSelection(view.selection,expectedSelection))throw Error();
    return view;
  }
- async function openDomain(domain,{auto=true,expectedSelection=null,bookmark=false}={}){
+ async function openDomain(domain,{auto=true,expectedSelection=null,bookmark=false,background=false}={}){
    if(loadingDomain?.owner===domain.owner&&loadingDomain.ticket===domainEpoch)return;
-   clearSelection();selectedDomain=domain.owner;selectedPublisher=domain;currentMode=true;const ticket=domainEpoch;loadingDomain={owner:domain.owner,ticket};renderDomains();
-   $("domain-title").textContent=domain.label;$("domain-state").textContent="Reading the current pinned bundle…";emptyState("Loading definitions","The selected publisher's current definitions and required sources are being checked.","loading-block");
+   const select=()=>{clearSelection();selectedDomain=domain.owner;selectedPublisher=domain;currentMode=true;};
+   if(!background){
+     select();loadingDomain={owner:domain.owner,ticket:domainEpoch};renderDomains();
+     $("domain-title").textContent=domain.label;$("domain-state").textContent="Reading the current pinned bundle…";emptyState("Loading definitions","The selected publisher's current definitions and required sources are being checked.","loading-block");
+   }
+   let ticket=domainEpoch;
    try{
      const current=await read(domain.owner);if(ticket!==domainEpoch)return;
      const view=checkedCurrent(current,domain.owner,expectedSelection?null:domain,expectedSelection);
+     const status=current.provider+" · "+current.activeBranch;
+     if(background){
+       if(current.domain.label===domain.label&&status===bundleStatus&&JSON.stringify(view)===JSON.stringify(bundle))return;
+       select();ticket=domainEpoch;
+     }
      selectedPublisher=current.domain;$("domain-title").textContent=current.domain.label;
-     showBundle(view,current.domain.label,current.provider+" · "+current.activeBranch,{auto,bookmark});
+     showBundle(view,current.domain.label,status,{auto,bookmark});
    }catch{
      if(ticket!==domainEpoch)return;
      unavailable("This publisher is unavailable. Choose another publisher or refresh.");
      cursor=null;previous=[];nextCursor=null;
      void page();
    }
-   finally{if(ticket===domainEpoch){loadingDomain=null;renderDomains();}}
+   finally{if(!background&&ticket===domainEpoch){loadingDomain=null;renderDomains();}}
  }
  function showBundle(value,label,status,{auto=true,bookmark=false}={}){
    if(!exactSelection(value.selection)||!Array.isArray(value.concepts)||typeof value.domain!=="string"||typeof value.scope!=="string"||value.concepts.some(row=>{
@@ -1224,12 +1237,19 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
    }).catch(()=>{if(current())$("status").textContent="The browser address could not be updated.";});
    locationPending=pending;await pending;if(locationPending===pending)locationPending=null;
  }
- async function openExact(selection,{auto=true,label="Linked exact revision",bookmark=false}={}){
-   clearSelection();const ticket=domainEpoch;$("domain-title").textContent=label;$("domain-state").textContent="Reading the exact authorized revision…";
-   emptyState("Loading definitions","Checking the linked revision under current access.","loading-block");
-   $("empty-explorer").append(button("Back to sources",directoryHome));
+ async function openExact(selection,{auto=true,label="Linked exact revision",bookmark=false,background=false}={}){
+   if(!background){
+     clearSelection();$("domain-title").textContent=label;$("domain-state").textContent="Reading the exact authorized revision…";
+     emptyState("Loading definitions","Checking the linked revision under current access.","loading-block");
+     $("empty-explorer").append(button("Back to sources",directoryHome));
+   }
+   let ticket=domainEpoch;
    try{const answer=await call("review_bundle",selection);if(ticket!==domainEpoch)return false;
      if(!sameSelection(answer.selection,selection))throw Error();
+     if(background){
+       if(JSON.stringify(answer)===JSON.stringify(bundle))return true;
+       clearSelection();ticket=domainEpoch;
+     }
      showBundle(answer,label,"Exact revision review",{auto,bookmark});return true;
    }catch{
      if(ticket!==domainEpoch)return false;
@@ -1380,7 +1400,20 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
  window.addEventListener("blur",()=>{returnPointer=null;if(hasFocused)departed=true;});
  window.addEventListener("focus",()=>{hasFocused=true;if(returnPointer===null)returnToView();});
  document.addEventListener("visibilitychange",()=>{returnPointer=null;if(document.hidden)departed=true;else returnToView();});
- window.setInterval?.(()=>recheckWorld(),60000);
+ let checkingBundle=false;
+ async function recheckVisible(){
+   if(!initialized||document.hidden)return;
+   if(worldMode)return recheckWorld();
+   void page(true);
+   if(!bundle||rechecking||checkingBundle)return;
+   checkingBundle=true;
+   try{
+     const options={auto:false,background:true};
+     if(currentMode)await openDomain(selectedPublisher,options);
+     else await openExact(bundle.selection,options);
+   }finally{checkingBundle=false;}
+ }
+ window.setInterval?.(recheckVisible,60000);
  async function start(){
    try{await veoveoApp.connect("Ontology");initialized=true;$("status").textContent="";const context=pendingContext;pendingContext=null;if(context)restoreContext(context.args,true);else showDirectory();}
    catch{$("status").textContent="The review App could not connect to its host.";}

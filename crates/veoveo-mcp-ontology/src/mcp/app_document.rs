@@ -27,8 +27,9 @@ mod tests {
             let (body, _) = rest.split_once(until).unwrap();
             format!("{name}{body}")
         };
-        let page = function("async function page(", r#"$("prev").addEventListener"#);
+        let page = function("let readingPage=", r#"$("prev").addEventListener"#);
         let open = function("async function openDomain(", "function showBundle(");
+        let visible = function("let checkingBundle=", "window.setInterval");
         let test = r#"
 const assert=require("node:assert/strict");
 const old={owner:"ontology://domains/prior",label:"prior",scope:"prior",domain:"prior"};
@@ -38,16 +39,22 @@ let domainRows=[old],pageEpoch=0,domainEpoch=0,selectedDomain,selectedPublisher,
     publisherButtons,coverageIncomplete=false,unavailableCount=0;
 const updates=[],reads=[],cards=[];
 const call=(name,args)=>new Promise(resolve=>updates.push({name,args,resolve}));
-const read=()=>new Promise((_,reject)=>reads.push(reject));
-const clearSelection=()=>{++domainEpoch;loadingDomain=null;selectedPublisher=null};
+let bundle=null,bundleStatus="test · branch",worldMode=false,initialized=true,rechecking=false;
+const document={hidden:false};
+const read=()=>new Promise((resolve,reject)=>reads.push({resolve,reject}));
+const clearSelection=()=>{++domainEpoch;loadingDomain=null;selectedPublisher=null;bundle=null};
+const checkedCurrent=result=>result.bundle;
+const showBundle=value=>{bundle=value};
+const exact=[];
+const openExact=selection=>exact.push(selection);
 const unavailable=()=>{unavailableCount++;clearSelection()};
 const $=()=>({replaceChildren(){}});
 const object=o=>o!==null&&typeof o==="object";
-const node=()=>{}, renderPaging=()=>{},renderDomains=()=>{},emptyState=()=>{};
+const resetTerms=()=>{},node=()=>{}, renderPaging=()=>{},renderDomains=()=>{},emptyState=()=>{};
 const publisherCards=()=>cards.push(domainRows.map(x=>x.label));
 (async()=>{
   const held=page(true);
-  const current=openDomain(old); reads.shift()(); await current;
+  const current=openDomain(old); reads.shift().reject(); await current;
   assert.equal(unavailableCount,1);
   assert.deepEqual(cards.at(-1),[]);
   assert.deepEqual(previous,[]);
@@ -60,14 +67,50 @@ const publisherCards=()=>cards.push(domainRows.map(x=>x.label));
   updates[0].resolve({incomplete:false,page:{items:[old]}});
   await held;
   assert.deepEqual(cards.at(-1),["new"]);
-  const late=openDomain(old);clearSelection();reads.shift()();await late;
+  const late=openDomain(old);clearSelection();reads.shift().reject();await late;
   assert.equal(unavailableCount,1);
   assert.equal(updates.length,2);
   assert.deepEqual(domainRows,[fresh]);
+  selectedPublisher=fresh;currentMode=true;
+  const original=bundle={selection:{revision:"one"}};
+  document.hidden=true;await recheckVisible();assert.equal(reads.length,0);
+  document.hidden=false;
+  const stable=recheckVisible();await recheckVisible();
+  assert.equal(reads.length,1);
+  assert.equal(updates.length,3);
+  reads.shift().resolve({domain:fresh,provider:"test",activeBranch:"branch",bundle:structuredClone(bundle)});
+  await stable;
+  assert.equal(bundle,original);
+  const changed=recheckVisible();
+  reads.shift().resolve({domain:fresh,provider:"test",activeBranch:"branch",bundle:{selection:{revision:"two"}}});
+  await changed;
+  assert.equal(bundle.selection.revision,"two");
+  const departed=recheckVisible();
+  clearSelection();currentMode=false;bundle=original;
+  reads.shift().reject();await departed;
+  assert.equal(unavailableCount,1);
+  await recheckVisible();
+  assert.deepEqual(exact,[original.selection]);
+  currentMode=true;selectedPublisher=fresh;
+  const withdrawn=recheckVisible();
+  reads.shift().reject();await withdrawn;
+  assert.equal(unavailableCount,2);
+  assert.equal(bundle,null);
+  assert.equal(updates.length,4);
+  updates[3].resolve({incomplete:false,page:{items:[]}});
+  await Promise.resolve();
+  updates[2].resolve({incomplete:false,page:{items:[fresh]}});
+  await Promise.resolve();
+  assert.deepEqual(domainRows,[]);
+  await recheckVisible();
+  updates[4].resolve({incomplete:false,page:{items:[fresh]}});
+  await Promise.resolve();
+  assert.deepEqual(domainRows,[fresh]);
+  assert.equal(selectedPublisher,null);
 })().catch(error=>{console.error(error);process.exitCode=1});
 "#;
         let result = std::process::Command::new("node")
-            .args(["-e", &format!("{page}\n{open}\n{test}")])
+            .args(["-e", &format!("{page}\n{open}\n{visible}\n{test}")])
             .output()
             .expect("run the App directory test with Node");
         assert!(
