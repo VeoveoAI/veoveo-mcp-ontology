@@ -62,6 +62,11 @@ unsupported or ambiguous declaration leaves that choice unresolved and
 discovery incomplete. Other readable domains remain usable. No branch
 lookup or repository layout selects a domain.
 
+Check two linked runners on different branches claiming the same repository
+and root in both arrival orders. A repeated claim cannot resolve the conflict.
+Other roots and publishers remain discoverable. Once a single binding remains,
+the next authorized listing can expose that address again.
+
 An explicit repository, revision and root opens an authorized historical or proposed
 bundle for review. It cannot enter current discovery, search or the active composition.
 Preparing a change against the active branch also checks its actual tip to avoid
@@ -351,6 +356,11 @@ when each answer arrives before its individual timeout. Share this
 allowance across publishers and nested citations. Leave time to reopen
 the evidence for the final selection under current access. Do not
 reuse a successful authorization across that boundary.
+
+Check deduplication with two publishers sharing one readable record. Expect
+one native read of each distinct record per phase, including the fresh
+verification after ranking. Check the slow-owner refusal separately because
+an incomplete first bundle can end a global query before its sibling opens.
 
 Distinguish a definitive refusal of a canonical native read from an
 indeterminate verification failure by its typed response. A missing or

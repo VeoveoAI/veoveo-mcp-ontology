@@ -498,6 +498,93 @@ async fn read(mesh: &testing::RunningMesh, uri: &str) -> Value {
 }
 
 #[tokio::test]
+async fn linked_runners_disagree_only_at_the_shared_domain_address() {
+    veoveo_hub_sdk::tls::install().unwrap();
+    let mut mesh = TestMesh::bind().await;
+    let catalog = Arc::new(Mutex::new(Vec::new()));
+    let current = catalog.clone();
+    mesh.resource_catalog(move |_| current.lock().unwrap().clone());
+    let calls = mesh.register(AUTHORIZATION.clone());
+    let domain = OntologyMcp::new(Hub::new(mesh.base()).unwrap()).unwrap();
+    mesh.serve(
+        testing::for_domain::<OntologyMcp>()
+            .calls(calls)
+            .handler(move || Hosted::new(domain.clone()))
+            .build(),
+    );
+    let mesh = mesh
+        .granting([OntologyPermission::ConceptsRead.name()])
+        .start();
+    let first = row(P, ROOT, false);
+    let mut second = row(P, ROOT, true);
+    let source = second
+        .meta
+        .as_mut()
+        .unwrap()
+        .0
+        .get_mut("ai.veoveo/source")
+        .unwrap();
+    source["deployment"] = json!("019a5b30-0000-7000-8000-000000000003");
+    source["branch"] = json!("experiment");
+    let mut future = first.clone();
+    future
+        .meta
+        .as_mut()
+        .unwrap()
+        .0
+        .get_mut("ai.veoveo/ontology")
+        .unwrap()["revision"] = json!(2);
+    let disputed = format!("ontology://domains/{P}/a25vd2xlZGdl");
+    let strict = "ontology://domains?limit=50";
+    for (mut entries, incomplete) in [
+        (vec![first.clone(), second.clone()], true),
+        (vec![second.clone(), first.clone()], true),
+        (vec![first.clone(), second.clone(), first], true),
+        (vec![future], true),
+        (vec![second], false),
+    ] {
+        entries.extend([row(P, "other/root", false), row(Q, ROOT, false)]);
+        *catalog.lock().unwrap() = entries;
+        let reply = mesh
+            .call(
+                "ontology",
+                "discover_domains",
+                json!({"filters":{}, "limit":50}),
+            )
+            .await;
+        let result = &reply["result"]["structuredContent"];
+        assert_eq!(result["incomplete"], incomplete, "{reply}");
+        let items = result["page"]["items"].as_array().unwrap();
+        assert_eq!(items.len(), if incomplete { 2 } else { 3 });
+        assert!(
+            items
+                .iter()
+                .any(|item| item["owner"] == format!("ontology://domains/{Q}/a25vd2xlZGdl"))
+        );
+        assert!(
+            items
+                .iter()
+                .any(|item| item["owner"] == format!("ontology://domains/{P}/b3RoZXIvcm9vdA"))
+        );
+        assert_eq!(
+            items.iter().any(|item| item["owner"] == disputed),
+            !incomplete
+        );
+        let page = read(&mesh, strict).await;
+        if incomplete {
+            assert!(
+                page["error"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("discover_domains")
+            );
+        } else {
+            assert_eq!(contents(&page, strict)["items"], result["page"]["items"]);
+        }
+    }
+}
+
+#[tokio::test]
 async fn readable_unpublished_revision_never_enters_the_directory() {
     veoveo_hub_sdk::tls::install().unwrap();
     let native: Shared = Arc::default();
@@ -865,15 +952,34 @@ async fn native_wait_allowance_preserves_browse_and_refuses_incomplete_global_ra
         println!("artifact allowance global elapsedMs={}",clock.elapsed().as_millis());
         assert!(answer["error"].is_object()||answer["result"]["isError"]==true,"{answer}");
         assert!(texts.lock().unwrap().is_empty(),"no rank over an incomplete global selection");
-        // Q comes first and shares SECOND with P. One request serves both
-        // publishers. The cumulative allowance bounds FIRST's later read.
-        assert_eq!(owner.lock().unwrap().reads.as_slice(),[artifact::SECOND,artifact::FIRST]);
+        // Either publisher can spend the shared allowance first. Refuse
+        // ranking even if the first bundle is the only one we opened.
+        let mut attempts = owner.lock().unwrap().reads.clone();
+        attempts.sort_unstable();
+        assert_eq!(attempts,[artifact::FIRST,artifact::SECOND]);
         // A scoped caller may rank the available selection but is told that
         // its view is incomplete. The second phase reopens the same evidence.
         owner.lock().unwrap().reads.clear();
         let scoped=mesh.call("ontology","search_domain",json!({"selection":{"repository":P,"revision":revision(),"root":ROOT},"query":{"parts":[{"type":"text","text":"Delivery"}],"limit":3}})).await;
         assert_eq!(scoped["result"]["structuredContent"]["incomplete"],true,"{scoped}");
         assert_eq!(owner.lock().unwrap().reads.as_slice(),[artifact::FIRST,artifact::SECOND,artifact::FIRST,artifact::SECOND]);
+
+        // A successful global query reaches both P and Q. SECOND is shared.
+        // Reopen both records after ranking, once each in either phase.
+        {
+            let mut state = owner.lock().unwrap();
+            state.delay = Duration::ZERO;
+            state.reads.clear();
+        }
+        let complete=mesh.call("ontology","search_knowledge",json!({"parts":[{"type":"text","text":"Delivery"}],"limit":3})).await;
+        assert!(!complete["result"]["structuredContent"]["hits"].as_array().unwrap().is_empty(),"{complete}");
+        let reads = owner.lock().unwrap().reads.clone();
+        assert_eq!(reads.len(), 4);
+        for phase in reads.chunks_exact(2) {
+            let mut distinct = phase.to_vec();
+            distinct.sort_unstable();
+            assert_eq!(distinct,[artifact::FIRST,artifact::SECOND]);
+        }
     }).await.expect("bounded synthetic slow provider fixture");
 }
 
