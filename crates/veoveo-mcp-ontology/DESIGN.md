@@ -671,7 +671,14 @@ selection. Replace pending content immediately on navigation. Withhold
 failed relationships independently of a successful record. Recheck the
 directory on return and while visible. Discard obsolete private labels,
 history, previews, terms and comparisons when their scope changes.
-Never infer complete absence from an empty publisher page.
+Never infer complete absence from an empty publisher page. When the
+selected current publisher fails validation or refuses a read, immediately
+clear the selection and cached publisher labels. Restart `discover_domains`
+from the first page. Only its fresh answer may restore a card. Keep the
+reader in the unavailable state until they choose an admitted source.
+A failed read from an older selection cannot interrupt navigation or
+discard a newer list. Check a held directory page across refusal and a
+late failure after the reader has moved on.
 
 Apply a changed refresh page directly after checking its selection.
 After a failed exact review, clear the title and content. Offer a

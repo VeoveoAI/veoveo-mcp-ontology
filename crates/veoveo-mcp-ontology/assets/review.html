@@ -395,7 +395,12 @@ details{min-width:0}details[open]>summary{margin-bottom:6px}
      const view=checkedCurrent(current,domain.owner,expectedSelection?null:domain,expectedSelection);
      selectedPublisher=current.domain;$("domain-title").textContent=current.domain.label;
      showBundle(view,current.domain.label,current.provider+" · "+current.activeBranch,{auto,bookmark});
-   }catch{if(ticket===domainEpoch)unavailable("This publisher is unavailable. Choose another publisher or refresh.");}
+   }catch{
+     if(ticket!==domainEpoch)return;
+     unavailable("This publisher is unavailable. Choose another publisher or refresh.");
+     cursor=null;previous=[];nextCursor=null;
+     void page();
+   }
    finally{if(ticket===domainEpoch){loadingDomain=null;renderDomains();}}
  }
  function showBundle(value,label,status,{auto=true,bookmark=false}={}){

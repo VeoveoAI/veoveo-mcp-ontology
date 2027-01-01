@@ -19,6 +19,64 @@ pub(super) fn document() -> std::io::Result<AppHtml> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_refused_publisher_clears_the_directory_and_fences_late_replies() {
+        // Run the App functions against a held MCP directory and a refused read.
+        let function = |name: &str, until: &str| {
+            let (_, rest) = DOCUMENT.split_once(name).unwrap();
+            let (body, _) = rest.split_once(until).unwrap();
+            format!("{name}{body}")
+        };
+        let page = function("async function page(", r#"$("prev").addEventListener"#);
+        let open = function("async function openDomain(", "function showBundle(");
+        let test = r#"
+const assert=require("node:assert/strict");
+const old={owner:"ontology://domains/prior",label:"prior",scope:"prior",domain:"prior"};
+const fresh={...old,owner:"ontology://domains/new",label:"new"};
+let domainRows=[old],pageEpoch=0,domainEpoch=0,selectedDomain,selectedPublisher,currentMode,
+    loadingDomain=null,cursor="obsolete",previous=["earlier"],nextCursor="later",
+    publisherButtons,coverageIncomplete=false,unavailableCount=0;
+const updates=[],reads=[],cards=[];
+const call=(name,args)=>new Promise(resolve=>updates.push({name,args,resolve}));
+const read=()=>new Promise((_,reject)=>reads.push(reject));
+const clearSelection=()=>{++domainEpoch;loadingDomain=null;selectedPublisher=null};
+const unavailable=()=>{unavailableCount++;clearSelection()};
+const $=()=>({replaceChildren(){}});
+const object=o=>o!==null&&typeof o==="object";
+const node=()=>{}, renderPaging=()=>{},renderDomains=()=>{},emptyState=()=>{};
+const publisherCards=()=>cards.push(domainRows.map(x=>x.label));
+(async()=>{
+  const held=page(true);
+  const current=openDomain(old); reads.shift()(); await current;
+  assert.equal(unavailableCount,1);
+  assert.deepEqual(cards.at(-1),[]);
+  assert.deepEqual(previous,[]);
+  assert.equal(nextCursor,null);
+  assert.equal(updates.length,2);
+  assert.equal(updates[1].name,"discover_domains");
+  assert.ok(!("cursor" in updates[1].args));
+  updates[1].resolve({incomplete:false,page:{items:[fresh]}});
+  await Promise.resolve();
+  updates[0].resolve({incomplete:false,page:{items:[old]}});
+  await held;
+  assert.deepEqual(cards.at(-1),["new"]);
+  const late=openDomain(old);clearSelection();reads.shift()();await late;
+  assert.equal(unavailableCount,1);
+  assert.equal(updates.length,2);
+  assert.deepEqual(domainRows,[fresh]);
+})().catch(error=>{console.error(error);process.exitCode=1});
+"#;
+        let result = std::process::Command::new("node")
+            .args(["-e", &format!("{page}\n{open}\n{test}")])
+            .output()
+            .expect("run the App directory test with Node");
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+
     // Inspect start-tag attributes. The inline script and style bodies are
     // raw text, so a property comparison or inert string there is not markup.
     fn has_resource_markup(html: &str) -> bool {
