@@ -481,6 +481,14 @@ impl Reader {
     }
 
     pub(crate) async fn publications(&self) -> Result<(Vec<ActiveSource>, bool), ReadError> {
+        self.publications_in(None, None).await
+    }
+
+    pub(crate) async fn publications_in(
+        &self,
+        repository: Option<&RepositoryId>,
+        root: Option<&BundleRoot>,
+    ) -> Result<(Vec<ActiveSource>, bool), ReadError> {
         let listing = self
             .caller
             .delegated_resources()
@@ -510,7 +518,6 @@ impl Reader {
             // Keep a tombstone so a third declaration cannot revive an ambiguous address.
             if let Some(previous) = domains.get_mut(&key) {
                 *previous = None;
-                incomplete = true;
                 continue;
             }
             if domains.len() >= MAX_DOMAINS {
@@ -547,7 +554,19 @@ impl Reader {
             }
             domains.insert(key, Some(entry));
         }
-        Ok((domains.into_values().flatten().collect(), incomplete))
+        // Only known conflicts have an address. Missing coverage, invalid
+        // declarations and the catalog bound apply to every selection.
+        let mut selected = Vec::new();
+        for ((id, path), entry) in domains {
+            if repository.is_some_and(|r| r != &id) || root.is_some_and(|r| r != &path) {
+                continue;
+            }
+            match entry {
+                Some(source) => selected.push(source),
+                None => incomplete = true,
+            }
+        }
+        Ok((selected, incomplete))
     }
     pub(crate) async fn branch_tip(
         &self,

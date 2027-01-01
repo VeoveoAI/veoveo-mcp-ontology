@@ -344,6 +344,19 @@ struct Selection {
     term_path: Option<RelativePath>,
 }
 impl Selection {
+    async fn publishers(&self, reader: &Reader) -> Result<Vec<ActiveSource>, ReadError> {
+        let (sources, incomplete) = reader
+            .publications_in(self.repository.as_ref(), self.root.as_ref())
+            .await?;
+        if incomplete {
+            return Err(ReadError::Incomplete);
+        }
+        if sources.len() > MAX_GLOBAL_DOMAINS {
+            return Err(ReadError::Bound);
+        }
+        Ok(sources)
+    }
+
     fn add(&mut self, qualified: identity::Qualified) -> bool {
         if self
             .repository
@@ -443,24 +456,8 @@ async fn resolve_read(
             Err(error) => return Err(error),
         }
     } else {
-        let all = selection.repository.is_none() && selection.root.is_none();
-        let domains = reader
-            .catalog(true)
-            .await?
-            .into_iter()
-            .filter(|row| {
-                selection
-                    .repository
-                    .as_ref()
-                    .is_none_or(|repo| repo == &row.id)
-                    && selection.root.as_ref().is_none_or(|root| root == &row.root)
-            })
-            .collect::<Vec<_>>();
-        if domains.len() > MAX_GLOBAL_DOMAINS {
-            return Err(ReadError::Bound);
-        }
-        let mut pins = Vec::new();
-        for row in domains {
+        let pins = selection.publishers(reader).await?;
+        for row in &pins {
             Bundle::resolve(
                 reader,
                 &row.selection(),
@@ -470,9 +467,10 @@ async fn resolve_read(
                 &mut matches,
             )
             .await?;
-            pins.push(row);
         }
-        confirm(reader, &pins, all).await?;
+        if selection.publishers(reader).await? != pins {
+            return Err(ReadError::Changed);
+        }
     }
     Ok(resolution(matches))
 }

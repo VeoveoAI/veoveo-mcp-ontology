@@ -613,6 +613,100 @@ async fn linked_runners_disagree_only_at_the_shared_domain_address() {
 }
 
 #[tokio::test]
+async fn current_resolution_checks_the_whole_selected_scope_and_only_its_conflicts() {
+    veoveo_hub_sdk::tls::install().unwrap();
+    let mut mesh = TestMesh::bind().await;
+    let native: Shared = Arc::default();
+    let catalog = Arc::new(Mutex::new(vec![row(Q, ROOT, false)]));
+    let current = catalog.clone();
+    let during_read = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let change = during_read.clone();
+    let observed = native.clone();
+    mesh.resource_catalog(move |_| {
+        let mut entries = current.lock().unwrap().clone();
+        if change.load(std::sync::atomic::Ordering::Relaxed)
+            && !observed.lock().unwrap().reads.is_empty()
+        {
+            entries.push(row(Q, ROOT, true));
+        }
+        entries
+    });
+    mesh.hub_route(
+        Router::new()
+            .route(
+                "/lore/repositories/{repository}/files/{selector}/{*path}",
+                get(file),
+            )
+            .with_state(native.clone()),
+    );
+    let calls = mesh.register(AUTHORIZATION.clone());
+    let domain = OntologyMcp::new(Hub::new(mesh.base()).unwrap()).unwrap();
+    mesh.serve(
+        testing::for_domain::<OntologyMcp>()
+            .calls(calls)
+            .handler(move || Hosted::new(domain.clone()))
+            .build(),
+    );
+    let mesh = mesh
+        .granting([OntologyPermission::ConceptsRead.name()])
+        .start();
+    let address = "ontology://domains?limit=50";
+    let item = &contents(&read(&mesh, address).await, address)["items"][0];
+    let global = json!({"selector":{"kind":"label","label":"Delivery"}});
+    let mut domain = global.clone();
+    domain["domain"] = item["domain"].clone();
+    let mut scoped = domain.clone();
+    scoped["scope"] = item["scope"].clone();
+    let expected = resolved(&mesh, scoped.clone()).await;
+    assert_eq!(expected["status"], "exact");
+    let term = json!({"selector":{"kind":"term","term":expected["concept"]["term"]}});
+    for (repo, root) in [(P, ROOT), (Q, "other/root")] {
+        *catalog.lock().unwrap() = vec![
+            row(repo, root, false),
+            row(Q, ROOT, false),
+            row(repo, root, true),
+        ];
+        assert_eq!(resolved(&mesh, scoped.clone()).await, expected);
+        assert_eq!(resolved(&mesh, term.clone()).await, expected);
+        assert!(denied(
+            &mesh
+                .call("ontology", "resolve_concept", global.clone())
+                .await
+        ));
+        let reply = mesh
+            .call("ontology", "resolve_concept", domain.clone())
+            .await;
+        assert_eq!(denied(&reply), repo == Q, "{reply}");
+    }
+    let mut malformed = row(P, ROOT, false);
+    malformed
+        .meta
+        .as_mut()
+        .unwrap()
+        .0
+        .remove("ai.veoveo/source");
+    for other in [row(Q, ROOT, true), malformed] {
+        *catalog.lock().unwrap() = vec![row(Q, ROOT, false), other];
+        assert!(denied(
+            &mesh
+                .call("ontology", "resolve_concept", scoped.clone())
+                .await
+        ));
+    }
+    *catalog.lock().unwrap() = vec![row(Q, ROOT, false)];
+    native.lock().unwrap().reads.clear();
+    during_read.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(denied(
+        &mesh
+            .call("ontology", "resolve_concept", scoped.clone())
+            .await
+    ));
+    assert!(!native.lock().unwrap().reads.is_empty());
+    during_read.store(false, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(resolved(&mesh, scoped).await, expected);
+}
+
+#[tokio::test]
 async fn readable_unpublished_revision_never_enters_the_directory() {
     veoveo_hub_sdk::tls::install().unwrap();
     let native: Shared = Arc::default();

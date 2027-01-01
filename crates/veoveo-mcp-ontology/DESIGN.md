@@ -241,6 +241,17 @@ ambiguity rules, current publisher pin confirmation, and incomplete
 failure if a required native read cannot be established within the budget.
 Use a fresh request-local resolver on every call.
 
+For current resolution, derive the repository and root constraints from the
+qualified request before checking for duplicate domain addresses. A conflict
+affects every selection containing that address, including global resolution.
+An unrelated conflict cannot decide a lookup in a different scope. A missing
+provider page or an undecodable declaration still prevents a complete answer.
+Compare the entire selected set of serving bindings before and after the read.
+Check a healthy scoped match and a disputed scope in one listing, a disputed
+root alongside another root in the same repository, missing and malformed
+coverage, and a conflict introduced during a read. An exact historical
+revision continues to require its own native authorization.
+
 For outgoing relationships of an exact concept, establish the subject's
 required evidence and optional navigation and replacement targets using
 the same exact-item reader as its description. Page only its checked
